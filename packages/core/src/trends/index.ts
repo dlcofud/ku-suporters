@@ -466,3 +466,4 @@ export * from "./sheet.js";
 export * from "./autoreview.js";
 export * from "./reels.js";
 export * from "./x.js";
+export * from "./reellab.js";

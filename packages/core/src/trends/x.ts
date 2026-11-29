@@ -32,6 +32,8 @@ export interface XTrendPost {
   why?: string[];
   /** 맞은 검색 개념 (예: 새내기 · AI) */
   hits?: string[];
+  /** 달려 있던 커뮤니티 해시태그 */
+  tags?: string[];
   /** @아이디·링크를 지운 짧은 발췌 (120자 이내) */
   excerpt: string;
   url: string;
@@ -55,6 +57,8 @@ export interface XTrendSummary {
   dropped?: number;
   /** 함께 찾은 비슷한 말 */
   concepts?: Concept[];
+  /** 함께 찾은 커뮤니티 해시태그 */
+  tags?: string[];
   at: string;
 }
 
@@ -112,6 +116,41 @@ export const SYNONYMS: Record<string, string[]> = {
   시간표: ["수강신청", "강의", "공강"],
 };
 
+/** 주제별 커뮤니티 해시태그 (팀이 관리 화면에서 고친다). 예) 공부 → 공부계, 공스타 */
+export interface HashtagTopic {
+  word: string;
+  tags: string[];
+}
+
+/** "#공부계" → "공부계". 한글·영문·숫자·_ 2~20자만 */
+export function normalizeTag(t: string): string | undefined {
+  const x = t.trim().replace(/^#+/, "");
+  return /^[가-힣A-Za-z0-9_]{2,20}$/.test(x) ? x : undefined;
+}
+
+/** "공부: #공부계 #공스타" 한 줄에 한 주제 */
+export function parseHashtagLines(text: string): HashtagTopic[] {
+  const out: HashtagTopic[] = [];
+  for (const line of text.split(/[\r\n]+/)) {
+    const m = line.match(/^\s*([^:：]+)[:：](.*)$/);
+    if (!m) continue;
+    const word = m[1]!.trim().slice(0, 20);
+    const tags = [...new Set(m[2]!.split(/[\s,]+/).map(normalizeTag).filter((x): x is string => !!x))].slice(0, 8);
+    if (word && tags.length) out.push({ word, tags });
+  }
+  return out.slice(0, 60);
+}
+
+export function formatHashtagLines(topics: HashtagTopic[]): string {
+  return topics.map((t) => `${t.word}: ${t.tags.map((x) => `#${x}`).join(" ")}`).join("\n");
+}
+
+/** 검색 개념(비슷한 말 포함)에 맞는 주제의 해시태그, 최대 n개 */
+export function tagsFor(topics: HashtagTopic[], concepts: Concept[], n = 4): string[] {
+  const words = new Set(concepts.flatMap((c) => [c.word, ...c.alts]).map((w) => w.toLowerCase()));
+  return [...new Set(topics.filter((t) => words.has(t.word.toLowerCase())).flatMap((t) => t.tags))].slice(0, n);
+}
+
 /** 하나의 개념 = 내가 넣은 단어 + 비슷한 말 */
 export interface Concept {
   word: string;
@@ -152,15 +191,19 @@ function combos<T>(xs: T[], k: number): T[][] {
  *   ((새내기 OR 신입생) (AI OR 인공지능)) OR ((새내기 OR 신입생) (시간표 OR 수강신청)) OR ((AI OR 인공지능) (시간표 OR 수강신청))
  * 512자를 넘으면 비슷한 말을 줄인다.
  */
-export function buildConceptQuery(concepts: Concept[], need = needOf(concepts.length)): string {
-  if (!concepts.length) return "";
+export function buildConceptQuery(concepts: Concept[], need = needOf(concepts.length), tags: string[] = []): string {
+  if (!concepts.length && !tags.length) return "";
   const k = Math.min(Math.max(1, need), concepts.length);
+  const tagPart = tags.length ? (tags.length > 1 ? `(${tags.map((t) => `#${t}`).join(" OR ")})` : `#${tags[0]}`) : "";
+  if (!concepts.length) return `${tagPart}${SUFFIX}`.slice(0, 512);
   for (let altMax = 4; altMax >= 0; altMax--) {
     const term = (c: Concept) => {
       const ws = [c.word, ...c.alts.slice(0, altMax)].map(qt);
       return ws.length > 1 ? `(${ws.join(" OR ")})` : ws[0]!;
     };
     const parts = combos(concepts, k).map((c) => (c.length > 1 ? `(${c.map(term).join(" ")})` : term(c[0]!)));
+    // 커뮤니티 해시태그로 잡힌 글도 같이 (단어가 안 맞아도 그 무리 사람이 쓴 글)
+    if (tagPart) parts.push(tagPart);
     const head = parts.length > 1 ? `(${parts.join(" OR ")})` : parts[0]!;
     const out = `${head}${SUFFIX}`;
     if (out.length <= 512) return out;
@@ -335,6 +378,8 @@ export interface RankContext {
   concepts?: Concept[];
   /** AI 관련도 0~3 (있으면 0점은 빼고 크게 반영) */
   ai?: Record<string, number>;
+  /** 커뮤니티 해시태그 (달려 있으면 위로) */
+  tags?: string[];
 }
 
 /**
@@ -342,7 +387,7 @@ export interface RankContext {
  *   관심 단어와 겹칠수록 ↑ (가장 크게), 반응(좋아요·퍼가기·저장)은 로그로 눌러서 ↑,
  *   너무 짧거나 해시태그·거친 말 위주면 ↓ / 뺌
  */
-export function rankForUser(posts: XPost[], ctx: RankContext): { post: XPost; score: number; why: string[]; hits: string[] }[] {
+export function rankForUser(posts: XPost[], ctx: RankContext): { post: XPost; score: number; why: string[]; hits: string[]; tags: string[] }[] {
   const interests = [...new Set(ctx.interests.flatMap(splitCompound).map((w) => w.toLowerCase()))].filter((w) => !ctx.query.includes(w));
   return posts
     .map((p) => {
@@ -350,6 +395,7 @@ export function rankForUser(posts: XPost[], ctx: RankContext): { post: XPost; sc
       const low = text.toLowerCase();
       const why = interests.filter((w) => hasWord(low, w));
       const hits = ctx.concepts ? conceptHits(text, ctx.concepts) : [];
+      const tagHit = (ctx.tags ?? []).filter((t) => low.includes(`#${t.toLowerCase()}`));
       const qHit = ctx.concepts ? 4 * hits.length : ctx.query.filter((w) => low.includes(w)).length;
       const body = text.replace(/#[^\s#]+/g, "").trim();
       let score = 3 * why.length + qHit + Math.log10(1 + engagement(p));
@@ -359,20 +405,21 @@ export function rankForUser(posts: XPost[], ctx: RankContext): { post: XPost; sc
       if (body.length > 200) score -= 1;
       const ai = ctx.ai?.[p.id];
       if (ai !== undefined) score += 4 * ai;
-      return { post: p, score: Math.round(score * 100) / 100, why, hits };
+      if (tagHit.length) score += 3;
+      return { post: p, score: Math.round(score * 100) / 100, why, hits, tags: tagHit };
     })
     .filter((x) => !ROUGH.test(x.post.text) || x.why.length > 0)
     .filter((x) => !ctx.ai || Object.keys(ctx.ai).length === 0 || (ctx.ai[x.post.id] ?? 1) > 0)
-    .filter((x) => !ctx.concepts || x.hits.length > 0)
+    .filter((x) => !ctx.concepts || x.hits.length > 0 || x.tags.length > 0)
     .sort((a, b) => b.score - a.score);
 }
 
 /** 검색 결과 → 화면·생성에 쓸 요약 (내 관심 순) */
-export function summarizeX(posts: XPost[], keywords: string[], query: string, at: string, topN = 6, interests: string[] = [], concepts?: Concept[], ai?: Record<string, number>): XTrendSummary {
+export function summarizeX(posts: XPost[], keywords: string[], query: string, at: string, topN = 6, interests: string[] = [], concepts?: Concept[], ai?: Record<string, number>, tags: string[] = []): XTrendSummary {
   const qWords = [...new Set([...queryWords(keywords), ...(concepts ?? []).flatMap((c) => [c.word, ...c.alts].map((w) => w.toLowerCase()))])];
-  const ranked = rankForUser(posts, { query: qWords, interests, concepts, ai });
+  const ranked = rankForUser(posts, { query: qWords, interests, concepts, ai, tags });
   const top = ranked
-    .map(({ post: p, score, why, hits }) => ({ id: p.id, excerpt: cleanExcerpt(p.text), url: `https://x.com/i/web/status/${p.id}`, score, likes: p.likes, reposts: p.reposts, why, hits }))
+    .map(({ post: p, score, why, hits, tags: tg }) => ({ id: p.id, excerpt: cleanExcerpt(p.text), url: `https://x.com/i/web/status/${p.id}`, score, likes: p.likes, reposts: p.reposts, why, hits, tags: tg }))
     .filter((p) => p.excerpt.replace(/#[^\s#]+/g, "").trim().length >= 8)
     .slice(0, topN);
   const kept = ranked.map((r) => r.post);
@@ -389,5 +436,5 @@ export function summarizeX(posts: XPost[], keywords: string[], query: string, at
     .sort((a, b) => b[1] - a[1])
     .slice(0, 10)
     .map(([w]) => w);
-  return { query, keywords, top, phrases, style: describeStyle(kept), count: posts.length, dropped: posts.length - kept.length, concepts, at };
+  return { query, keywords, top, phrases, style: describeStyle(kept), count: posts.length, dropped: posts.length - kept.length, concepts, tags: tags.length ? tags : undefined, at };
 }

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { trends, type account } from "@supportlab/core";
 import { files } from "./repo";
 import { getLLM, llmStatus } from "./llm";
+import { loadHashtags } from "./hashtags";
 
 /**
  * X 트렌드 읽기 (공식 API, 쓴 만큼 과금).
@@ -110,14 +111,15 @@ export async function getXTrends(rawKeywords: string[], interests: string[] = []
   const words = trends.conceptWords(keywords);
   if (!words.length) return { ok: false, reason: "empty", message: "검색어를 2글자 이상 넣어 주세요." };
   const concepts = trends.withSynonyms(words, await synonymsFor(words));
-  const query = trends.buildConceptQuery(concepts);
+  const tags = trends.tagsFor(await loadHashtags(), concepts);
+  const query = trends.buildConceptQuery(concepts, undefined, tags);
   const day = kstDay();
   const slug = createHash("sha1").update(query).digest("hex").slice(0, 16);
   const cacheKey = `cache/xtrends/${day}/${slug}.json`;
   const summarize = async (c: XCache, cached: boolean): Promise<XTrendResult> => ({
     ok: true,
     cached,
-    ...trends.summarizeX(c.posts, keywords, c.query, c.at, 6, interests, concepts, await aiScores(c, words, interests, account)),
+    ...trends.summarizeX(c.posts, keywords, c.query, c.at, 6, interests, concepts, await aiScores(c, words, interests, account), tags),
   });
   const hit = await readJson<XCache>(cacheKey);
   if (hit?.posts) return await summarize(hit, true);
@@ -141,7 +143,7 @@ export async function getXTrends(rawKeywords: string[], interests: string[] = []
     // 두 단어 모두 맞는 글이 적으면 한 단어만 맞는 글도 더 가져온다 (하루 횟수 안에서만)
     if (words.length === 2 && posts.length < 8 && used < max) {
       await spend();
-      const more = await trends.searchRecentX(token, trends.buildConceptQuery(concepts, 1), { maxResults }).catch(() => []);
+      const more = await trends.searchRecentX(token, trends.buildConceptQuery(concepts, 1, tags), { maxResults }).catch(() => []);
       const seen = new Set(posts.map((p) => p.id));
       posts = [...posts, ...more.filter((p) => !seen.has(p.id))];
     }

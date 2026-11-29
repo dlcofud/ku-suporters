@@ -27,6 +27,8 @@ import { getLLM, llmStatus } from "./llm";
 import { publisherFor } from "./publisher";
 import { ffmpegPath, captionFont } from "./ffmpeg";
 import { withCredits, briefFor } from "./aiwork";
+import { requireCurator } from "./reels";
+import { saveHashtags } from "./hashtags";
 
 const WORK_DIR = join(process.env.SUPPORTLAB_DATA_DIR || tmpdir(), "supportlab-work");
 
@@ -1119,3 +1121,44 @@ export async function activateSheetAction(formData: FormData) {
   redirect("/upload?restored=1");
 }
 
+
+/* ───────── 트렌드 자료 (팀): 릴스 형식 라이브러리 · 커뮤니티 해시태그 ───────── */
+
+/** 릴스 화면 녹화 업로드 주소 (팀만). 메모리 저장소면 null → 폼으로 직접 올린다 */
+export async function signReelUploadAction(fileName: string) {
+  const user = await requireCurator();
+  const ext = (fileName.split(".").pop() || "mp4").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 5) || "mp4";
+  const storageKey = `reels/${user.id}/${newId("rv")}.${ext}`;
+  const signedUrl = await files.createUploadUrl(storageKey);
+  return signedUrl ? { storageKey, signedUrl } : null;
+}
+
+/** 사람 검수: 라벨을 고쳐 승인하거나 거절 */
+export async function reviewReelAction(formData: FormData) {
+  const user = await requireCurator();
+  const id = String(formData.get("id") ?? "");
+  const e = await repo.getReelEntry(id);
+  if (!e) throw new Error("항목을 찾지 못했어요");
+  const decision = formData.get("decision") === "reject" ? "reject" : "approve";
+  const base = e.final ?? (e.a?.ok ? e.a.label : e.b?.ok ? e.b.label : undefined);
+  const txt = (k: string, max: number, fb = "") => String(formData.get(k) ?? fb).replace(/\s+/g, " ").trim().slice(0, max);
+  const label: trends.ReelLabel | undefined = base
+    ? { ...base, name: txt("name", 20, base.name) || base.name, hook: txt("hook", 140, base.hook), textStyle: txt("textStyle", 120, base.textStyle), structure: txt("structure", 160, base.structure), example: txt("example", 60, base.example) }
+    : undefined;
+  if (decision === "approve" && !label) throw new Error("AI 라벨이 없어서 승인할 수 없어요. 거절하고 다시 올려 주세요.");
+  await repo.saveReelEntry(trends.humanReview(e, decision, label, user.id, new Date().toISOString()));
+  revalidatePath("/trend-lib");
+}
+
+/** 라이브러리에서 빼기 (버튼마다 다른 액션: 폼 제출 버튼 값이 서버 액션에 안 실려 와서) */
+export async function rejectReelAction(formData: FormData) {
+  formData.set("decision", "reject");
+  return reviewReelAction(formData);
+}
+
+/** 커뮤니티 해시태그 저장 ("공부: #공부계 #공스타" 한 줄에 한 주제) */
+export async function saveHashtagsAction(formData: FormData) {
+  const user = await requireCurator();
+  await saveHashtags(trends.parseHashtagLines(String(formData.get("lines") ?? "")), user.id);
+  revalidatePath("/trend-lib");
+}
