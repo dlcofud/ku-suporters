@@ -118,6 +118,10 @@ export interface Repo {
   getCodedReview(id: string): Promise<T.CodedReview | undefined>;
   saveCodedReview(r: T.CodedReview): Promise<void>;
   deleteCodedReview(id: string): Promise<void>;
+  /** 요즘 릴스 형식 라이브러리 */
+  listReelEntries(): Promise<T.ReelEntry[]>;
+  getReelEntry(id: string): Promise<T.ReelEntry | undefined>;
+  saveReelEntry(e: T.ReelEntry): Promise<void>;
 }
 
 export interface FileStore {
@@ -154,6 +158,7 @@ class MemoryRepo implements Repo {
   private contributions = new Map<string, C.Contribution>();
   private demo = new Map<string, F.MediaMetrics[]>();
   private coded = new Map<string, T.CodedReview>();
+  private reels = new Map<string, T.ReelEntry>();
   private orders: B.Order[] = [];
   private subs = new Map<string, B.Subscription>();
   private creditStore = new credits.MemoryCreditStore();
@@ -295,6 +300,15 @@ class MemoryRepo implements Repo {
   }
   async deleteCodedReview(id: string) {
     this.coded.delete(id);
+  }
+  async listReelEntries() {
+    return [...this.reels.values()].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+  }
+  async getReelEntry(id: string) {
+    return this.reels.get(id);
+  }
+  async saveReelEntry(e: T.ReelEntry) {
+    this.reels.set(e.id, e);
   }
 }
 
@@ -570,6 +584,28 @@ class SupabaseRepo implements Repo {
   }
   async deleteCodedReview(id: string) {
     must(await this.sb.from("coded_reviews").delete().eq("id", id), "coded.delete");
+  }
+  async listReelEntries() {
+    const r = must(await this.sb.from("reel_formats").select("data").order("created_at", { ascending: false }).limit(300), "reels.list");
+    return (r ?? []).map((x) => x.data as T.ReelEntry);
+  }
+  async getReelEntry(id: string) {
+    const r = must(await this.sb.from("reel_formats").select("data").eq("id", id).maybeSingle(), "reels.get");
+    return (r?.data as T.ReelEntry | undefined) ?? undefined;
+  }
+  async saveReelEntry(e: T.ReelEntry) {
+    must(
+      await this.sb.from("reel_formats").upsert({
+        id: e.id,
+        status: e.status,
+        source_url: e.sourceUrl ?? null,
+        created_by: UUID_RE.test(e.createdBy) ? e.createdBy : null,
+        data: e,
+        created_at: e.createdAt,
+        updated_at: new Date().toISOString(),
+      }),
+      "reels.save",
+    );
   }
 }
 
