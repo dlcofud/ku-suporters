@@ -17,7 +17,8 @@ interface XTrend {
   cached?: boolean;
   message?: string;
   keywords?: string[];
-  top?: { id: string; excerpt: string; url: string; likes: number; reposts: number; why?: string[] }[];
+  top?: { id: string; excerpt: string; url: string; likes: number; reposts: number; why?: string[]; hits?: string[] }[];
+  concepts?: { word: string; alts: string[] }[];
   dropped?: number;
   phrases?: string[];
   style?: string[];
@@ -104,14 +105,17 @@ export function TrendPicker({ formats, defaultKeywords, xOn, value, onChange, di
         ) : (
           <>
             <div className="row" style={{ gap: 6 }}>
-              <input type="text" value={q} onChange={(e) => setQ(e.target.value)} placeholder="예: 새내기 AI, 신입생 시간표" style={{ flex: 1, minWidth: 200 }} disabled={disabled || loading} />
+              <input type="text" value={q} onChange={(e) => setQ(e.target.value)} placeholder="예: 새내기 AI 시간표" style={{ flex: 1, minWidth: 200 }} disabled={disabled || loading} />
               <button type="button" className="btn" onClick={() => void load()} disabled={disabled || loading || !q.trim()}>{loading ? "불러오는 중…" : "요즘 글 보기"}</button>
             </div>
-            <span className="small muted">띄어쓰기 = <b>모두 포함</b> · 쉼표 = <b>그중 하나</b>. &ldquo;새내기AI&rdquo;처럼 붙여 쓰면 &ldquo;새내기 AI&rdquo;로 나눠 찾아요.</span>
+            <span className="small muted">단어를 2~4개 넣으면 <b>비슷한 말까지 함께</b> 찾고, 3개 이상이면 <b>하나쯤 빠져도</b> 가져와요. 많이 맞는 글이 위로 와요. &ldquo;새내기AI&rdquo;처럼 붙여 써도 나눠 찾아요.</span>
             {x && !x.ok && <p className="note warn small" style={{ margin: 0 }}>{x.message}</p>}
             {x?.ok && (
               <div className="grid" style={{ gap: 8 }}>
                 <span className="small muted">글 {x.count}개를 읽고{x.dropped ? ` 거친 글 ${x.dropped}개를 뺀 뒤` : ""} <b>내 계정 관심사와 가까운 순</b>으로 보여 줘요{x.cached ? " (오늘 불러온 결과)" : ""}. 말투만 참고하고 문장은 그대로 쓰지 않아요.</span>
+                {!!x.concepts?.some((c) => c.alts.length) && (
+                  <span className="small">함께 찾은 비슷한 말: {x.concepts.filter((c) => c.alts.length).map((c) => <span key={c.word} className="tag" style={{ marginRight: 4 }}>{c.word} → {c.alts.join(" · ")}</span>)}</span>
+                )}
                 {!!x.style?.length && <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>{x.style.map((s) => <span key={s} className="tag">{s}</span>)}</div>}
                 {!!x.phrases?.length && (
                   <span className="small">자주 나온 표현: {x.phrases.map((p) => <span key={p} className="tag k-hl" style={{ marginRight: 4 }}>{p}</span>)}</span>
@@ -125,7 +129,13 @@ export function TrendPicker({ formats, defaultKeywords, xOn, value, onChange, di
                           <input type="checkbox" checked={on} onChange={() => toggleEx(p.excerpt)} disabled={disabled || (!on && value.examples.length >= 3)} />
                           <span className="small">{p.excerpt}</span>
                         </label>
-                        {!!p.why?.length && <span className="small muted">내 관심: {p.why.join(" · ")}</span>}
+                        {(!!p.hits?.length || !!p.why?.length) && (
+                          <span className="small muted">
+                            {!!p.hits?.length && <>맞은 단어 {p.hits.length}/{x.concepts?.length ?? p.hits.length}: {p.hits.join(" · ")}</>}
+                            {!!p.hits?.length && !!p.why?.length && " · "}
+                            {!!p.why?.length && <>내 관심: {p.why.join(" · ")}</>}
+                          </span>
+                        )}
                         <a className="small muted" href={p.url} target="_blank" rel="noreferrer">♥ {p.likes} · 원문 ↗</a>
                       </li>
                     );

@@ -126,3 +126,44 @@ describe("촬영 가이드에 형식·말투 반영", () => {
     expect(r.value.scenes).toEqual(fb);
   });
 });
+
+describe("비슷한 말 · 일부만 맞아도 가져오기", () => {
+  it("입력 → 개념 단어 (쉼표·띄어쓰기·붙여 쓴 말 모두)", () => {
+    expect(trends.conceptWords(["새내기AI, 시간표"])).toEqual(["새내기", "AI", "시간표"]);
+  });
+
+  it("기본 사전 + AI 비슷한 말을 합친다", () => {
+    const c = trends.withSynonyms(["새내기", "AI"], { 새내기: ["새내기들"] });
+    expect(c[0]!.alts[0]).toBe("새내기들");
+    expect(c[1]!.alts).toContain("인공지능");
+  });
+
+  it("3개 이상이면 하나 빠져도 되는 검색식", () => {
+    expect(trends.needOf(1)).toBe(1);
+    expect(trends.needOf(2)).toBe(2);
+    expect(trends.needOf(3)).toBe(2);
+    const q = trends.buildConceptQuery([{ word: "새내기", alts: ["신입생"] }, { word: "AI", alts: [] }, { word: "시간표", alts: ["수강신청"] }]);
+    expect(q).toBe("(((새내기 OR 신입생) AI) OR ((새내기 OR 신입생) (시간표 OR 수강신청)) OR (AI (시간표 OR 수강신청))) lang:ko -is:retweet -is:reply -has:links");
+  });
+
+  it("너무 길면 비슷한 말을 줄여 512자 안으로", () => {
+    const long = Array.from({ length: 4 }, (_, i) => ({ word: `단어${i}길게길게`, alts: ["비슷한말하나둘", "비슷한말셋넷다", "비슷한말여섯일", "비슷한말여덟아"] }));
+    expect(trends.buildConceptQuery(long).length).toBeLessThanOrEqual(512);
+  });
+
+  it("많이 맞을수록 위로, 비슷한 말도 맞은 걸로 친다", () => {
+    const concepts = trends.withSynonyms(["새내기", "AI", "시간표"]);
+    const ps: trends.XPost[] = [
+      { id: "1", text: "새내기 때 진짜 많이 울었음 그래도 행복", likes: 900, reposts: 10, replies: 0, quotes: 0, bookmarks: 0 },
+      { id: "2", text: "신입생 수강신청 챗GPT한테 물어보니까 시간표 깔끔", likes: 3, reposts: 0, replies: 0, quotes: 0, bookmarks: 0 },
+    ];
+    const s = trends.summarizeX(ps, ["새내기 AI 시간표"], "q", "t", 6, [], concepts);
+    expect(s.top[0]!.id).toBe("2");
+    expect(s.top[0]!.hits).toEqual(["새내기", "AI", "시간표"]);
+  });
+
+  it("AI 비슷한 말: 짧게 정리, 자모 줄임말 제외", async () => {
+    const llm = { model: "f", tier: "paid", complete: async () => ({ text: JSON.stringify({ 새내기: ["신입생", "ㅅㄴㄱ", "새터"], AI: "x" }), model: "f", inputTokens: 1, outputTokens: 1 }) } as never;
+    expect(await trends.synonymsWithLLM(llm, ["새내기", "AI"])).toEqual({ 새내기: ["신입생", "새터"] });
+  });
+});

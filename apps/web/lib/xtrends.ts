@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { trends, type account } from "@supportlab/core";
 import { files } from "./repo";
+import { getLLM, llmStatus } from "./llm";
 
 /**
  * X 트렌드 읽기 (공식 API, 쓴 만큼 과금).
@@ -63,14 +64,40 @@ async function readJson<T>(key: string): Promise<T | undefined> {
 
 const writeJson = (key: string, v: unknown) => files.put(key, Buffer.from(JSON.stringify(v)), "application/json");
 
+/** 비슷한 말: 단어마다 한 번 AI에게 묻고 Storage에 오래 둔다 (AI가 없거나 실패하면 기본 사전만) */
+async function synonymsFor(words: string[]): Promise<Record<string, string[]>> {
+  const key = (w: string) => `cache/xsyn/${createHash("sha1").update(w.toLowerCase()).digest("hex").slice(0, 16)}.json`;
+  const out: Record<string, string[]> = {};
+  const missing: string[] = [];
+  for (const w of words) {
+    const hit = await readJson<string[]>(key(w));
+    if (hit) out[w] = hit;
+    else missing.push(w);
+  }
+  if (missing.length && llmStatus().mode !== "demo") {
+    try {
+      const got = await trends.synonymsWithLLM(getLLM(), missing);
+      for (const w of missing) {
+        out[w] = got[w] ?? [];
+        await writeJson(key(w), out[w]).catch(() => undefined);
+      }
+    } catch (e) {
+      console.error("[x] 비슷한 말 실패", e instanceof Error ? e.message.slice(0, 120) : e);
+    }
+  }
+  return out;
+}
+
 export async function getXTrends(rawKeywords: string[], interests: string[] = []): Promise<XTrendResult> {
   const keywords = normalizeKeywords(rawKeywords);
-  const query = trends.buildXQuery(keywords);
-  if (!query) return { ok: false, reason: "empty", message: "검색어를 2글자 이상 넣어 주세요." };
+  const words = trends.conceptWords(keywords);
+  if (!words.length) return { ok: false, reason: "empty", message: "검색어를 2글자 이상 넣어 주세요." };
+  const concepts = trends.withSynonyms(words, await synonymsFor(words));
+  const query = trends.buildConceptQuery(concepts);
   const day = kstDay();
   const slug = createHash("sha1").update(query).digest("hex").slice(0, 16);
   const cacheKey = `cache/xtrends/${day}/${slug}.json`;
-  const summarize = (c: XCache, cached: boolean): XTrendResult => ({ ok: true, cached, ...trends.summarizeX(c.posts, keywords, c.query, c.at, 6, interests) });
+  const summarize = (c: XCache, cached: boolean): XTrendResult => ({ ok: true, cached, ...trends.summarizeX(c.posts, keywords, c.query, c.at, 6, interests, concepts) });
   const hit = await readJson<XCache>(cacheKey);
   if (hit?.posts) return summarize(hit, true);
 
@@ -79,12 +106,24 @@ export async function getXTrends(rawKeywords: string[], interests: string[] = []
 
   const countKey = `cache/xtrends/${day}/_count.json`;
   const max = num(process.env.X_DAILY_FETCH_MAX, 10, 0, 200);
-  const used = (await readJson<{ n: number }>(countKey))?.n ?? 0;
+  let used = (await readJson<{ n: number }>(countKey))?.n ?? 0;
   if (used >= max) return { ok: false, reason: "limit", message: "오늘 새로 불러올 수 있는 횟수를 다 썼어요. 이미 불러온 검색어는 계속 볼 수 있어요." };
-  await writeJson(countKey, { n: used + 1 }).catch(() => undefined);
+  const spend = async () => {
+    used += 1;
+    await writeJson(countKey, { n: used }).catch(() => undefined);
+  };
+  await spend();
 
   try {
-    const posts = await trends.searchRecentX(token, query, { maxResults: num(process.env.X_MAX_RESULTS, 20, 10, 100) });
+    const maxResults = num(process.env.X_MAX_RESULTS, 20, 10, 100);
+    let posts = await trends.searchRecentX(token, query, { maxResults });
+    // 두 단어 모두 맞는 글이 적으면 한 단어만 맞는 글도 더 가져온다 (하루 횟수 안에서만)
+    if (words.length === 2 && posts.length < 8 && used < max) {
+      await spend();
+      const more = await trends.searchRecentX(token, trends.buildConceptQuery(concepts, 1), { maxResults }).catch(() => []);
+      const seen = new Set(posts.map((p) => p.id));
+      posts = [...posts, ...more.filter((p) => !seen.has(p.id))];
+    }
     const cache: XCache = { query, at: new Date().toISOString(), posts: posts.map((p) => ({ ...p, text: trends.cleanExcerpt(p.text, 280) })) };
     await writeJson(cacheKey, cache).catch((e) => console.error("[x] 캐시 저장 실패", e instanceof Error ? e.message : e));
     return summarize(cache, false);
