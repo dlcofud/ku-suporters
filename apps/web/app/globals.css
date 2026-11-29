@@ -630,3 +630,19 @@ button.nav.parent.on-parent{color:#fff;font-weight:800}
   .lp-preview .chip .who{display:none}
   .lp-preview .clash{display:none}
 }
+
+/* ⓪ 요즘 트렌드에서 고르기 */
+.fmt-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px}
+.fmt-card{display:grid;gap:5px;text-align:left;padding:10px 12px;border:1.5px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);cursor:pointer;font:inherit}
+.fmt-card:hover{border-color:var(--ink)}
+.fmt-card.on{border-color:var(--ink);background:var(--hlbg);box-shadow:3px 3px 0 var(--ink)}
+.fmt-card:disabled{opacity:.6;cursor:default}
+.fmt-name{font-weight:800;font-size:15px}
+.fmt-cuts{display:flex;gap:2px;height:8px}
+.fmt-cuts i{background:var(--gray);border-radius:2px}
+.fmt-card.on .fmt-cuts i{background:var(--ink)}
+.fmt-ex{color:var(--sub);font-style:italic}
+.x-list{display:grid;gap:6px}
+.x-list li{display:grid;gap:2px;padding:8px 10px;border:1px solid var(--line2);border-radius:8px;background:var(--surface)}
+.x-list li.on{border-color:var(--ink);background:var(--hlbg)}
+.x-list a{justify-self:end}

@@ -1,7 +1,15 @@
 /** 릴리즈 노트. 새 기능을 합칠 때 맨 위에 한 줄씩 추가해 주세요. */
-export const APP_VERSION = "0.29.0";
+export const APP_VERSION = "0.30.0";
 
 export const RELEASES: { version: string; date: string; items: string[] }[] = [
+  {
+    version: "0.30.0",
+    date: "2026-11-29",
+    items: [
+      "콘텐츠 만들기에 '⓪ 요즘 트렌드에서 고르기'가 생겼어요: POV · 3가지 리스트 · 전/후 · 하루 몽타주 등 릴스 형식 8가지 중 하나만 골라도 컷 리듬대로 촬영 가이드를 만들어요",
+      "X(트위터)에서 최근 7일 반응 좋은 글을 읽어 요즘 말투 · 자주 나온 표현을 자막과 캡션에 반영해요 (문장은 그대로 쓰지 않아요)",
+    ],
+  },
   {
     version: "0.29.0",
     date: "2026-11-26",

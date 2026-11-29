@@ -1,4 +1,4 @@
-import { content, type llm } from "@supportlab/core";
+import { content, trends, type llm } from "@supportlab/core";
 import { currentUser, currentActivity } from "@/lib/session";
 import { files, repo } from "@/lib/repo";
 import { withCredits, briefFor } from "@/lib/aiwork";
@@ -39,7 +39,12 @@ export async function POST(req: Request) {
       return fallback;
     }
   };
-  const refCuts = parseJson<number[]>("refCuts", []).map(Number).filter((n) => Number.isFinite(n) && n > 0).slice(0, 40);
+  const strs = (v: unknown, n: number, len: number) => (Array.isArray(v) ? v : []).filter((x): x is string => typeof x === "string").map((x) => x.trim().slice(0, len)).filter(Boolean).slice(0, n);
+  const t = parseJson<Record<string, unknown>>("trend", {});
+  const fmt = trends.reelFormat(typeof t.format === "string" ? t.format : undefined);
+  const tone = { style: strs(t.style, 6, 60), phrases: strs(t.phrases, 10, 20), examples: strs(t.examples, 3, 140) };
+  const trendKeywords = strs(t.keywords, 4, 20);
+  let refCuts = parseJson<number[]>("refCuts", []).map(Number).filter((n) => Number.isFinite(n) && n > 0).slice(0, 40);
   const frameKeys = parseJson<string[]>("frameKeys", []).filter((k) => typeof k === "string" && k.startsWith(`refs/${user.id}/${planItemId}/frames/`)).slice(0, 10);
 
   const toImg = async (f: FormDataEntryValue): Promise<llm.LLMImage | undefined> => {
@@ -54,17 +59,29 @@ export async function POST(req: Request) {
     subject: await take("subjectImg", LIMIT.subject),
   };
 
-  const brief: content.ShootBrief = { ...briefFor(act, item, product, idea || item.idea), refLinks: links, refCuts, script, subject, targetSec };
+  // 형식만 고르고 참고 릴스 화면 녹화가 없으면 형식의 컷 리듬을 쓴다
+  if (fmt && !refCuts.length) refCuts = trends.formatCuts(fmt, targetSec);
+  const brief: content.ShootBrief = {
+    ...briefFor(act, item, product, idea || item.idea),
+    refLinks: links,
+    refCuts,
+    script,
+    subject,
+    targetSec,
+    trendFormat: fmt ? { name: fmt.name, hook: fmt.hook, textStyle: fmt.textStyle, structure: fmt.structure.replaceAll("{p}", product), beats: fmt.beats.map((b) => b.what.replaceAll("{p}", product)) } : undefined,
+    trendTone: tone.style.length || tone.phrases.length || tone.examples.length ? tone : undefined,
+  };
   const target = content.shootTargetSec(brief);
+  if (fmt) brief.fallbackScenes = trends.scenesFromFormat(fmt, product, target);
   const nearest = ([15, 20, 30] as const).reduce((p, c) => (Math.abs(c - target) < Math.abs(p - target) ? c : p));
   const r = await withCredits(user.id, "reels_plan", (client) => content.planShootAI(client, brief, images), () => ({
     analysis: { pace: "", hook: "", textStyle: "", mood: "", palette: [], sound: "", structure: "" },
-    scenes: content.planScenes({ title: item.title, product, targetSec: nearest }),
+    scenes: brief.fallbackScenes ?? content.planScenes({ title: item.title, product, targetSec: nearest }),
     caption: "",
   }));
 
   await repo.setScenes(user.id, planItemId, r.value.scenes);
-  item.shoot = { refLinks: links, script: script || undefined, subject: subject || undefined, targetSec, analysis: r.source === "ai" ? r.value.analysis : undefined, refCuts: refCuts.length ? refCuts : undefined, at: new Date().toISOString() };
+  item.shoot = { refLinks: links, script: script || undefined, subject: subject || undefined, targetSec, analysis: r.source === "ai" ? r.value.analysis : undefined, refCuts: refCuts.length ? refCuts : undefined, format: fmt?.id, trendKeywords: trendKeywords.length ? trendKeywords : undefined, at: new Date().toISOString() };
   item.idea = idea || item.idea;
   item.product = product || item.product;
   if (r.value.caption && !item.caption) item.caption = r.value.caption;

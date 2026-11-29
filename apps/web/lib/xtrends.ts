@@ -1,0 +1,79 @@
+import { createHash } from "node:crypto";
+import { trends } from "@supportlab/core";
+import { files } from "./repo";
+
+/**
+ * X 트렌드 읽기 (공식 API, 쓴 만큼 과금).
+ *
+ * 돈이 새지 않게:
+ * - 같은 검색어는 하루(한국 시간) 한 번만 부르고 결과를 Storage에 JSON으로 캐시해 모두가 같이 쓴다.
+ * - 하루에 새로 부르는 횟수를 X_DAILY_FETCH_MAX(기본 10)로 막는다. 한 번에 X_MAX_RESULTS(기본 20)개만 읽는다.
+ *   → 최악이어도 하루 10 × 20개 × $0.005 = $1
+ * - 키(X_BEARER_TOKEN)는 Vercel 환경 변수에만 둔다.
+ */
+
+export type XTrendResult =
+  | ({ ok: true; cached: boolean } & trends.XTrendSummary)
+  | { ok: false; reason: "off" | "limit" | "empty" | "error"; message: string };
+
+const kstDay = () => new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
+const num = (v: string | undefined, d: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, Number(v) || d));
+
+export function xTrendsOn(): boolean {
+  return !!process.env.X_BEARER_TOKEN;
+}
+
+export function normalizeKeywords(raw: string[]): string[] {
+  return [...new Set(raw.map((k) => k.trim().replace(/\s+/g, " ").slice(0, 20)).filter((k) => k.length >= 2))].slice(0, 4);
+}
+
+async function readJson<T>(key: string): Promise<T | undefined> {
+  const b = await files.read(key).catch(() => undefined);
+  if (!b) return undefined;
+  try {
+    return JSON.parse(b.toString("utf8")) as T;
+  } catch {
+    return undefined;
+  }
+}
+
+const writeJson = (key: string, v: unknown) => files.put(key, Buffer.from(JSON.stringify(v)), "application/json");
+
+export async function getXTrends(rawKeywords: string[]): Promise<XTrendResult> {
+  const keywords = normalizeKeywords(rawKeywords);
+  const query = trends.buildXQuery(keywords);
+  if (!query) return { ok: false, reason: "empty", message: "검색어를 2글자 이상 넣어 주세요." };
+  const day = kstDay();
+  const slug = createHash("sha1").update(query).digest("hex").slice(0, 16);
+  const cacheKey = `cache/xtrends/${day}/${slug}.json`;
+  const hit = await readJson<trends.XTrendSummary>(cacheKey);
+  if (hit) return { ok: true, cached: true, ...hit };
+
+  const token = process.env.X_BEARER_TOKEN;
+  if (!token) return { ok: false, reason: "off", message: "X 연결이 아직 안 돼 있어요. 릴스 형식 카드만 골라도 만들 수 있어요." };
+
+  const countKey = `cache/xtrends/${day}/_count.json`;
+  const max = num(process.env.X_DAILY_FETCH_MAX, 10, 0, 200);
+  const used = (await readJson<{ n: number }>(countKey))?.n ?? 0;
+  if (used >= max) return { ok: false, reason: "limit", message: "오늘 새로 불러올 수 있는 횟수를 다 썼어요. 이미 불러온 검색어는 계속 볼 수 있어요." };
+  await writeJson(countKey, { n: used + 1 }).catch(() => undefined);
+
+  try {
+    const posts = await trends.searchRecentX(token, query, { maxResults: num(process.env.X_MAX_RESULTS, 20, 10, 100) });
+    const summary = trends.summarizeX(posts, keywords, query, new Date().toISOString());
+    await writeJson(cacheKey, summary).catch((e) => console.error("[x] 캐시 저장 실패", e instanceof Error ? e.message : e));
+    return { ok: true, cached: false, ...summary };
+  } catch (e) {
+    const status = e instanceof trends.XApiError ? e.status : 0;
+    console.error("[x] 검색 실패", { status, message: e instanceof Error ? e.message.slice(0, 200) : String(e) });
+    const message =
+      status === 401 || status === 403
+        ? "X 키가 맞지 않거나 권한이 없어요. 관리자에게 알려 주세요."
+        : status === 402
+          ? "X API 크레딧이 떨어졌어요. 관리자에게 알려 주세요."
+          : status === 429
+            ? "X가 잠시 요청을 막았어요. 조금 뒤에 다시 해 주세요."
+            : "X에서 불러오지 못했어요. 조금 뒤에 다시 해 주세요.";
+    return { ok: false, reason: "error", message };
+  }
+}

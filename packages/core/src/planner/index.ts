@@ -45,6 +45,10 @@ export interface ShootMemo {
   analysis?: ShootAnalysis;
   /** 화면 녹화로 잰 참고 릴스 컷 길이(초) */
   refCuts?: number[];
+  /** 고른 요즘 릴스 형식 id (trends/reels.ts) */
+  format?: string;
+  /** 참고한 X 검색어 */
+  trendKeywords?: string[];
   at: string;
 }
 

@@ -1,0 +1,111 @@
+import { describe, expect, it } from "vitest";
+import { trends, content } from "../src/index.js";
+
+describe("릴스 형식 카드", () => {
+  it("모든 형식은 컷 수와 장면 수가 같고 3컷 이상", () => {
+    for (const f of trends.REEL_FORMATS) {
+      expect(f.beats.length).toBe(f.cuts.length);
+      expect(f.cuts.length).toBeGreaterThanOrEqual(3);
+    }
+    expect(new Set(trends.REEL_FORMATS.map((f) => f.id)).size).toBe(trends.REEL_FORMATS.length);
+  });
+
+  it("목표 길이에 맞춰 컷을 늘이고 합이 맞는다", () => {
+    const f = trends.reelFormat("list3")!;
+    const cuts = trends.formatCuts(f, 20);
+    expect(cuts).toHaveLength(f.cuts.length);
+    expect(Math.round(cuts.reduce((s, x) => s + x, 0) * 10) / 10).toBe(20);
+    expect(Math.min(...cuts)).toBeGreaterThanOrEqual(0.5);
+  });
+
+  it("형식에서 장면을 만들면 첫 장면은 훅, 마지막은 마무리, {p}가 채워진다", () => {
+    const f = trends.reelFormat("pov")!;
+    const s = trends.scenesFromFormat(f, "무선 이어폰");
+    expect(s[0]!.role).toBe("hook");
+    expect(s.at(-1)!.role).toBe("cta");
+    expect(s.some((x) => x.what.includes("무선 이어폰") || x.onScreenText.includes("무선 이어폰"))).toBe(true);
+    expect(s.every((x) => !x.what.includes("{p}") && !x.onScreenText.includes("{p}"))).toBe(true);
+  });
+});
+
+describe("X 트렌드", () => {
+  it("검색식: 한국어 원글만, 여러 단어는 OR, 띄어쓰기는 따옴표", () => {
+    expect(trends.buildXQuery(["자취요리", "자취 꿀팁", "자취요리", "a"])).toBe('(자취요리 OR "자취 꿀팁") lang:ko -is:retweet -is:reply -has:links');
+    expect(trends.buildXQuery(["시험기간"])).toBe("시험기간 lang:ko -is:retweet -is:reply -has:links");
+    expect(trends.buildXQuery([" "])).toBe("");
+  });
+
+  it("발췌에서 @아이디와 링크를 지운다", () => {
+    expect(trends.cleanExcerpt("@abc 이거 진짜 됨 https://t.co/x ㅋㅋ")).toBe("이거 진짜 됨 ㅋㅋ");
+  });
+
+  const posts: trends.XPost[] = [
+    { id: "1", text: "자취요리 10분컷 편의점 계란으로 끝 ㅋㅋ", likes: 10, reposts: 1, replies: 0, quotes: 0, bookmarks: 3 },
+    { id: "2", text: "자취요리 편의점 조합 미쳤음 계란 올리면 끝", likes: 50, reposts: 5, replies: 2, quotes: 1, bookmarks: 10 },
+    { id: "3", text: "@someone 자취요리 레시피 공유해요 편의점 계란 활용법이에요", likes: 1, reposts: 0, replies: 0, quotes: 0, bookmarks: 0 },
+  ];
+
+  it("반응 좋은 순으로 정리하고 자주 나온 표현을 뽑는다", () => {
+    const s = trends.summarizeX(posts, ["자취요리"], "q", "2026-11-29");
+    expect(s.top[0]!.id).toBe("2");
+    expect(s.top[0]!.url).toBe("https://x.com/i/web/status/2");
+    expect(s.phrases).toContain("편의점");
+    expect(s.phrases).not.toContain("자취요리");
+    expect(s.top.every((p) => !p.excerpt.includes("@"))).toBe(true);
+    expect(s.style[0]).toMatch(/평균/);
+    expect(s.count).toBe(3);
+  });
+
+  it("말투: 반말 위주·ㅋㅋ를 알아챈다", () => {
+    const style = trends.describeStyle(posts);
+    expect(style.join(" ")).toMatch(/반말/);
+    expect(style.join(" ")).toMatch(/ㅋㅋ/);
+  });
+
+  it("공식 최근 검색을 부르고 지표를 읽는다", async () => {
+    let called = "";
+    const fakeFetch = (async (url: URL, init?: RequestInit) => {
+      called = String(url);
+      expect((init?.headers as Record<string, string>).Authorization).toBe("Bearer tok");
+      return new Response(JSON.stringify({ data: [{ id: "9", text: "안녕", public_metrics: { like_count: 3, retweet_count: 1, reply_count: 0, quote_count: 0, bookmark_count: 2 } }] }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const r = await trends.searchRecentX("tok", "자취 lang:ko", { maxResults: 5, fetchImpl: fakeFetch });
+    expect(called).toContain("/2/tweets/search/recent");
+    expect(called).toContain("max_results=10");
+    expect(r[0]).toMatchObject({ id: "9", likes: 3, reposts: 1, bookmarks: 2 });
+  });
+
+  it("에러면 XApiError (상태 코드 포함)", async () => {
+    const fakeFetch = (async () => new Response(JSON.stringify({ title: "Unauthorized" }), { status: 401 })) as unknown as typeof fetch;
+    await expect(trends.searchRecentX("bad", "q", { fetchImpl: fakeFetch })).rejects.toMatchObject({ status: 401 });
+  });
+});
+
+describe("촬영 가이드에 형식·말투 반영", () => {
+  const brief: content.ShootBrief = {
+    activityName: "갤럭시 대학생 서포터즈",
+    title: "자취 요리",
+    purpose: "",
+    product: "갤럭시",
+    idea: "편의점 재료로 10분 요리",
+    refLinks: [],
+    trendFormat: { name: "POV 상황극", hook: "POV 자막", textStyle: "큰 자막", structure: "상황→해결", beats: ["상황", "해결"] },
+    trendTone: { style: ["반말·음슴체가 많아요"], phrases: ["편의점"], examples: ["계란 올리면 끝"] },
+  } as unknown as content.ShootBrief;
+
+  it("프롬프트에 형식과 말투(복사 금지)가 들어간다", () => {
+    const p = content.buildShootPrompt(brief, { ref: 0, mood: 0, subject: 0 });
+    expect(p.user).toContain("POV 상황극");
+    expect(p.user).toContain("말투예시_복사금지");
+    expect(p.system).toContain("그대로 쓰지 않습니다");
+  });
+
+  it("AI가 안 되면 형식 장면으로 대신한다", async () => {
+    const f = trends.reelFormat("pov")!;
+    const fb = trends.scenesFromFormat(f, "갤럭시");
+    const broken = { model: "x", tier: "free", vision: false, complete: async () => { throw new Error("down"); } } as never;
+    const r = await content.planShootAI(broken, { ...brief, fallbackScenes: fb }, { ref: [], mood: [], subject: [] });
+    expect(r.source).toBe("rules");
+    expect(r.value.scenes).toEqual(fb);
+  });
+});

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { signRefUploadAction } from "@/lib/actions";
 import { shrinkImage } from "@/lib/shrink";
+import { TrendPicker, type FormatCard, type TrendChoice } from "@/components/TrendPicker";
 
 type Kind = "ref" | "mood" | "subjectImg";
 const LIMIT: Record<Kind, number> = { ref: 6, mood: 4, subjectImg: 4 };
@@ -28,6 +29,10 @@ export function ShootForm(props: {
   subject: string;
   hasPlan: boolean;
   aiLabel: string;
+  formats: FormatCard[];
+  trendKeywords: string[];
+  xOn: boolean;
+  format?: string;
 }) {
   const router = useRouter();
   const [imgs, setImgs] = useState<Record<Kind, File[]>>({ ref: [], mood: [], subjectImg: [] });
@@ -36,6 +41,8 @@ export function ShootForm(props: {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [sec, setSec] = useState(0);
+  const [trend, setTrend] = useState<TrendChoice>({ format: props.format, keywords: [], style: [], phrases: [], examples: [] });
+  const fmt = props.formats.find((f) => f.id === trend.format);
 
   async function add(kind: Kind, list: FileList | null) {
     if (!list?.length) return;
@@ -87,6 +94,7 @@ export function ShootForm(props: {
         fd.set("refCuts", JSON.stringify(ref.cuts));
         fd.set("frameKeys", JSON.stringify(ref.frameKeys));
       }
+      fd.set("trend", JSON.stringify(trend));
       const res = await fetch("/api/studio/plan", { method: "POST", body: fd });
       const j = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; source?: string; note?: string; scenes?: number };
       if (!res.ok || !j.ok) throw new Error(j.error ?? "촬영 가이드를 만들지 못했어요");
@@ -138,6 +146,10 @@ export function ShootForm(props: {
 
   return (
     <form onSubmit={submit} className="grid" style={{ gap: 14 }}>
+      <fieldset className="card shoot-block">
+        <legend><b>⓪ 요즘 트렌드에서 고르기</b> <span className="small muted">형식 하나만 골라도 돼요 · 아래 참고 릴스는 선택</span></legend>
+        <TrendPicker formats={props.formats} defaultKeywords={props.trendKeywords} xOn={props.xOn} value={trend} onChange={setTrend} disabled={busy} />
+      </fieldset>
       <fieldset className="card shoot-block">
         <legend><b>① 참고 릴스</b> <span className="small muted">따라 하고 싶은 형식</span></legend>
         <div className="shoot-row">
@@ -237,7 +249,7 @@ export function ShootForm(props: {
       <div className="row" style={{ alignItems: "flex-end" }}>
         <label style={{ width: 180 }}>길이
           <select name="targetSec" defaultValue="">
-            <option value="">{ref ? `참고 릴스대로 (${Math.round(ref.durationSec)}초)` : "참고 릴스대로 (없으면 15초)"}</option>
+            <option value="">{ref ? `참고 릴스대로 (${Math.round(ref.durationSec)}초)` : fmt ? `${fmt.name} 기본 (${Math.round(fmt.cuts.reduce((a, c) => a + c, 0))}초)` : "참고 릴스대로 (없으면 15초)"}</option>
             <option value="15">15초</option>
             <option value="20">20초</option>
             <option value="30">30초</option>
