@@ -75,13 +75,13 @@ async function Overview({ acts, day, start }: { acts: Awaited<ReturnType<typeof 
         {sums.map((s) => {
           const mine = items.filter((i) => i.actId === s.id);
           return (
-            <div key={s.id} className="rrow">
-              <a href={goHref(s.id, "/calendar")} className="rname">
-                <b>{s.name}</b>
+            <a key={s.id} className="rrow" href={goHref(s.id, "/calendar")} title={`${s.name} 서포터즈로 가기`}>
+              <span className="rname">
+                <b>{s.name} <span aria-hidden="true">›</span></b>
                 <span className={s.daysLeft !== undefined && s.daysLeft >= 0 && s.daysLeft <= 7 ? "small red" : "small muted"}>
                   {s.daysLeft === undefined ? "마감일 없음" : s.daysLeft < 0 ? "마감 지남" : `${dday(s.daysLeft)} · ${dotDate(s.deadline!)} 마감`}
                 </span>
-              </a>
+              </span>
               <ol style={{ gridTemplateColumns: `repeat(${rulerDays.length}, minmax(0, 1fr))`, gridAutoFlow: "row" }}>
                 {rulerDays.map((d) => {
                   const it = mine.find((i) => i.date === d && i.kind !== "deadline");
@@ -93,7 +93,7 @@ async function Overview({ acts, day, start }: { acts: Awaited<ReturnType<typeof 
                   );
                 })}
               </ol>
-            </div>
+            </a>
           );
         })}
         <div className="ends" style={{ paddingLeft: 174 }}>
@@ -129,7 +129,7 @@ async function Overview({ acts, day, start }: { acts: Awaited<ReturnType<typeof 
               <span><i className="who" style={{ marginLeft: 0 }}>이름</i>어느 서포터즈인지</span>
             </div>
           </div>
-          <div className="cal">
+          <div className="cal homecal">
             {WD.map((w) => <span key={w} className="wd">{w}</span>)}
             {days.map((d) => (
               <OverviewCell key={d} d={d} today={today} selected={selected} items={items.filter((i) => i.date === d)} href={q({ day: d })} />
@@ -161,19 +161,26 @@ function OverviewCell({ d, today, selected, items, href }: { d: string; today: s
   const clash = new Set(items.map((i) => i.actId)).size > 1;
   const cls = ["cell", d < today ? "past" : "", d === today ? "today" : "", dead ? "dead" : "", d === selected ? "sel" : ""].filter(Boolean).join(" ");
   return (
-    <Link href={href} scroll={false} className={cls} aria-current={d === selected ? "date" : undefined} aria-label={`${korDate(d)}${items.length ? ` · ${items.map((i) => `${i.tag} ${i.kind === "deadline" ? "마감" : fmtLabel(i.format)}`).join(", ")}` : ""}`}>
+    <div className={cls}>
+      {/* 칸을 누르면 그날 일정 보기, 일정 칩을 누르면 바로 그 일로 (칩은 위에 떠 있는 링크) */}
+      <Link href={href} scroll={false} className="cell-hit" aria-current={d === selected ? "date" : undefined} aria-label={`${korDate(d)}${items.length ? ` · ${items.map((i) => `${i.tag} ${i.kind === "deadline" ? "마감" : fmtLabel(i.format)}`).join(", ")}` : ""}`} />
       <span className="row between" style={{ flexWrap: "nowrap" }}>
         <span className="d">{label}</span>
         {clash && <span className="clash">겹침</span>}
       </span>
       {items.map((i) => (
-        <span key={`${i.actId}-${i.id}`} className={`chip k-${i.kind === "deadline" ? "dead" : i.format ?? "check"}${d < today ? " done" : ""}`}>
+        <a
+          key={`${i.actId}-${i.id}`}
+          href={goHref(i.actId, itemTarget(i).href)}
+          title={`${i.actName} · ${i.kind === "deadline" ? "서류 제출" : i.title} → ${itemTarget(i).cta}`}
+          className={`chip k-${i.kind === "deadline" ? "dead" : i.format ?? "check"}${d < today ? " done" : ""}`}
+        >
           <b>{i.kind === "deadline" ? "마감" : fmtLabel(i.format)}</b>
           <i className="who">{i.tag}</i>
           <span className="ct"><br />{i.kind === "deadline" ? "서류 제출" : i.title}</span>
-        </span>
+        </a>
       ))}
-    </Link>
+    </div>
   );
 }
 

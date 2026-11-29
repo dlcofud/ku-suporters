@@ -89,7 +89,8 @@ export function clashDays(items: OverviewItem[], today: string): string[] {
 /** 일정 하나를 누르면 갈 곳 (그 서포터즈를 고른 뒤) */
 export function itemTarget(it: planner.PlanItem): { href: string; cta: string } {
   if (it.kind === "content") return { href: `/studio?item=${it.id}`, cta: "만들러 가기" };
-  if (it.kind === "checkpoint") return { href: "/feedback", cta: "성과 보러 가기" };
+  // 성과 점검은 SNS(분석하기)로: 인스타 성과를 보고 다음 콘텐츠를 정한다
+  if (it.kind === "checkpoint") return { href: "/feedback", cta: "SNS 성과 보러 가기" };
   if (it.kind === "portfolio") return { href: "/feedback", cta: "정리하러 가기" };
   return { href: "/skeleton", cta: it.kind === "deadline" ? "제출 준비 보기" : "점검하러 가기" };
 }
