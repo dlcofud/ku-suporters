@@ -19,8 +19,13 @@ export type XTrendResult =
 const kstDay = () => new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
 const num = (v: string | undefined, d: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, Number(v) || d));
 
+/** 붙여넣기 실수 정리: 앞뒤 공백·줄바꿈, 따옴표, "Bearer " 접두어 */
+export function cleanBearer(raw: string | undefined): string {
+  return (raw ?? "").trim().replace(/^["']|["']$/g, "").replace(/^Bearer\s+/i, "").trim();
+}
+
 export function xTrendsOn(): boolean {
-  return !!process.env.X_BEARER_TOKEN;
+  return !!cleanBearer(process.env.X_BEARER_TOKEN);
 }
 
 export function normalizeKeywords(raw: string[]): string[] {
@@ -49,7 +54,7 @@ export async function getXTrends(rawKeywords: string[]): Promise<XTrendResult> {
   const hit = await readJson<trends.XTrendSummary>(cacheKey);
   if (hit) return { ok: true, cached: true, ...hit };
 
-  const token = process.env.X_BEARER_TOKEN;
+  const token = cleanBearer(process.env.X_BEARER_TOKEN);
   if (!token) return { ok: false, reason: "off", message: "X 연결이 아직 안 돼 있어요. 릴스 형식 카드만 골라도 만들 수 있어요." };
 
   const countKey = `cache/xtrends/${day}/_count.json`;
@@ -65,7 +70,8 @@ export async function getXTrends(rawKeywords: string[]): Promise<XTrendResult> {
     return { ok: true, cached: false, ...summary };
   } catch (e) {
     const status = e instanceof trends.XApiError ? e.status : 0;
-    console.error("[x] 검색 실패", { status, message: e instanceof Error ? e.message.slice(0, 200) : String(e) });
+    // 키 자체는 남기지 않고, 모양만 남겨 원인을 찾는다
+    console.error("[x] 검색 실패", { status, message: e instanceof Error ? e.message.slice(0, 200) : String(e), tokenLength: token.length, tokenStartsWithAAAA: token.startsWith("AAAA") });
     const message =
       status === 401 || status === 403
         ? "X 키가 맞지 않거나 권한이 없어요. 관리자에게 알려 주세요."
