@@ -35,6 +35,7 @@ const MORE_PATHS = ["/credits", "/settings", "/releases", "/contribute", "/notic
 const ADMIN: [string, string][] = [
   ["/reviews", "검수"],
   ["/upload", "업로드"],
+  ["/trend-lib", "트렌드 자료"],
 ];
 
 /** roles: 서버에서 정한 권한. 메뉴만 숨기는 것이고, 실제 막는 건 각 페이지·액션의 requireRole.
@@ -70,6 +71,12 @@ export function Nav({ roles = [], children }: { roles?: ("admin" | "team")[]; ch
         <nav className="navgroup tools" aria-label="관리자">
           <span className="navlabel">관리자</span>
           {ADMIN.map(([h, l]) => small(h, l))}
+        </nav>
+      )}
+      {!roles.includes("admin") && roles.includes("team") && (
+        <nav className="navgroup tools" aria-label="팀">
+          <span className="navlabel">팀</span>
+          {small("/trend-lib", "트렌드 자료")}
         </nav>
       )}
     </>

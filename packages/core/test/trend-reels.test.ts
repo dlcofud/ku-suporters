@@ -191,3 +191,32 @@ describe("검색 품질", () => {
     expect(await trends.relevanceWithLLM(llm, [{ id: "a", text: "x" }], { words: ["새내기"], account: "" })).toEqual({ a: 3, b: 0 });
   });
 });
+
+describe("커뮤니티 해시태그", () => {
+  it("관리 화면 글 ↔ 주제 목록", () => {
+    const t = trends.parseHashtagLines("공부: #공부계 #공스타, 열품타\n잘못된 줄\n자취：#자취요리 #!!\n빈칸:");
+    expect(t).toEqual([{ word: "공부", tags: ["공부계", "공스타", "열품타"] }, { word: "자취", tags: ["자취요리"] }]);
+    expect(trends.formatHashtagLines(t)).toBe("공부: #공부계 #공스타 #열품타\n자취: #자취요리");
+  });
+
+  it("검색 개념(비슷한 말 포함)에 맞는 해시태그만", () => {
+    const topics = [{ word: "공부", tags: ["공부계", "공스타"] }, { word: "자취", tags: ["자취요리"] }];
+    expect(trends.tagsFor(topics, trends.withSynonyms(["시험"]))).toEqual([]);
+    expect(trends.tagsFor(topics, [{ word: "새내기", alts: ["공부"] }])).toEqual(["공부계", "공스타"]);
+  });
+
+  it("검색식에 해시태그 묶음이 OR로 붙는다", () => {
+    const q = trends.buildConceptQuery([{ word: "공부", alts: [] }], 1, ["공부계", "공스타"]);
+    expect(q).toBe("(공부 OR (#공부계 OR #공스타)) lang:ko -is:retweet -is:reply -has:links");
+  });
+
+  it("해시태그 글은 단어가 안 맞아도 남고 위로", () => {
+    const ps: trends.XPost[] = [
+      { id: "a", text: "오늘 열품타 10시간 찍음 #공부계", likes: 2, reposts: 0, replies: 0, quotes: 0, bookmarks: 0 },
+      { id: "b", text: "공부 하기 싫다 진짜로 오늘은", likes: 30, reposts: 0, replies: 0, quotes: 0, bookmarks: 0 },
+    ];
+    const s = trends.summarizeX(ps, ["공부"], "q", "t", 6, [], [{ word: "공부", alts: [] }], undefined, ["공부계"]);
+    expect(s.top.map((p) => p.id)).toEqual(["a", "b"]);
+    expect(s.top[0]!.tags).toEqual(["공부계"]);
+  });
+});

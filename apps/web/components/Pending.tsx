@@ -29,11 +29,11 @@ function useSubmitting(ref: RefObject<HTMLElement | null>): boolean {
 }
 
 /** 제출 버튼. 서버 작업이 도는 동안 '분석 중…'처럼 바꾸고 다시 누를 수 없게 막는다. <form> 안에 넣는다. */
-export function SubmitButton({ children, pendingText, className = "btn pri", style, title }: { children: ReactNode; pendingText: string; className?: string; style?: CSSProperties; title?: string }) {
+export function SubmitButton({ children, pendingText, className = "btn pri", style, title, formAction }: { children: ReactNode; pendingText: string; className?: string; style?: CSSProperties; title?: string; formAction?: (fd: FormData) => void | Promise<void> }) {
   const ref = useRef<HTMLButtonElement>(null);
   const busy = useSubmitting(ref);
   return (
-    <button ref={ref} className={className} type="submit" style={style} title={title} disabled={busy} aria-busy={busy || undefined}>
+    <button ref={ref} className={className} type="submit" style={style} title={title} formAction={formAction} disabled={busy} aria-busy={busy || undefined}>
       {busy ? (
         <>
           <i className="spin" aria-hidden="true" />

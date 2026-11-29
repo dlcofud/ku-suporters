@@ -10,6 +10,8 @@ export interface FormatCard {
   fit: string;
   example: string;
   cuts: number[];
+  /** 팀이 올린 요즘 릴스에서 뽑은 형식 */
+  fresh?: boolean;
 }
 
 interface XTrend {
@@ -17,7 +19,8 @@ interface XTrend {
   cached?: boolean;
   message?: string;
   keywords?: string[];
-  top?: { id: string; excerpt: string; url: string; likes: number; reposts: number; why?: string[]; hits?: string[] }[];
+  top?: { id: string; excerpt: string; url: string; likes: number; reposts: number; why?: string[]; hits?: string[]; tags?: string[] }[];
+  tags?: string[];
   concepts?: { word: string; alts: string[] }[];
   dropped?: number;
   phrases?: string[];
@@ -86,7 +89,7 @@ export function TrendPicker({ formats, defaultKeywords, xOn, value, onChange, di
                 disabled={disabled}
                 onClick={() => onChange({ ...value, format: on ? undefined : f.id })}
               >
-                <span className="fmt-name">{f.name}</span>
+                <span className="fmt-name">{f.fresh && <span className="tag k-hl" style={{ marginRight: 6, fontSize: 11 }}>요즘</span>}{f.name}</span>
                 <span className="small">{f.desc}</span>
                 <span className="fmt-cuts" aria-hidden="true">{f.cuts.map((c, i) => <i key={i} style={{ flex: c }} />)}</span>
                 <span className="small muted">{Math.round(f.cuts.reduce((s, c) => s + c, 0))}초 · 컷 {f.cuts.length}개 · {f.fit}</span>
@@ -116,6 +119,7 @@ export function TrendPicker({ formats, defaultKeywords, xOn, value, onChange, di
                 {!!x.concepts?.some((c) => c.alts.length) && (
                   <span className="small">함께 찾은 비슷한 말: {x.concepts.filter((c) => c.alts.length).map((c) => <span key={c.word} className="tag" style={{ marginRight: 4 }}>{c.word} → {c.alts.join(" · ")}</span>)}</span>
                 )}
+                {!!x.tags?.length && <span className="small">커뮤니티 해시태그도 함께: {x.tags.map((t) => <span key={t} className="tag" style={{ marginRight: 4 }}>#{t}</span>)}</span>}
                 {!!x.style?.length && <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>{x.style.map((s) => <span key={s} className="tag">{s}</span>)}</div>}
                 {!!x.phrases?.length && (
                   <span className="small">자주 나온 표현: {x.phrases.map((p) => <span key={p} className="tag k-hl" style={{ marginRight: 4 }}>{p}</span>)}</span>
@@ -129,11 +133,12 @@ export function TrendPicker({ formats, defaultKeywords, xOn, value, onChange, di
                           <input type="checkbox" checked={on} onChange={() => toggleEx(p.excerpt)} disabled={disabled || (!on && value.examples.length >= 3)} />
                           <span className="small">{p.excerpt}</span>
                         </label>
-                        {(!!p.hits?.length || !!p.why?.length) && (
+                        {(!!p.hits?.length || !!p.why?.length || !!p.tags?.length) && (
                           <span className="small muted">
                             {!!p.hits?.length && <>맞은 단어 {p.hits.length}/{x.concepts?.length ?? p.hits.length}: {p.hits.join(" · ")}</>}
                             {!!p.hits?.length && !!p.why?.length && " · "}
                             {!!p.why?.length && <>내 관심: {p.why.join(" · ")}</>}
+                            {!!p.tags?.length && <> · {p.tags.map((t) => `#${t}`).join(" ")}</>}
                           </span>
                         )}
                         <a className="small muted" href={p.url} target="_blank" rel="noreferrer">♥ {p.likes} · 원문 ↗</a>

@@ -1,4 +1,5 @@
 import { content, trends, account, type llm } from "@supportlab/core";
+import { findFormat } from "@/lib/reels";
 import { currentUser, currentActivity } from "@/lib/session";
 import { files, repo } from "@/lib/repo";
 import { withCredits, briefFor } from "@/lib/aiwork";
@@ -41,7 +42,7 @@ export async function POST(req: Request) {
   };
   const strs = (v: unknown, n: number, len: number) => (Array.isArray(v) ? v : []).filter((x): x is string => typeof x === "string").map((x) => x.trim().slice(0, len)).filter(Boolean).slice(0, n);
   const t = parseJson<Record<string, unknown>>("trend", {});
-  const fmt = trends.reelFormat(typeof t.format === "string" ? t.format : undefined);
+  const fmt = await findFormat(typeof t.format === "string" ? t.format : undefined);
   const tone = { style: strs(t.style, 6, 60), phrases: strs(t.phrases, 10, 20), examples: strs(t.examples, 3, 140) };
   const trendKeywords = strs(t.keywords, 4, 40);
   let refCuts = parseJson<number[]>("refCuts", []).map(Number).filter((n) => Number.isFinite(n) && n > 0).slice(0, 40);

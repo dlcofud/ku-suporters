@@ -18,8 +18,20 @@ export const maxDuration = 120;
 export async function POST(req: Request) {
   const user = await currentUser();
   if (!canCurate(user)) return Response.json({ error: "팀원만 올릴 수 있어요" }, { status: 403 });
-  const body = (await req.json().catch(() => ({}))) as { storageKey?: string; link?: string; keywords?: string };
-  const storageKey = String(body.storageKey ?? "");
+  let body: { storageKey?: string; link?: string; keywords?: string } = {};
+  let storageKey = "";
+  if ((req.headers.get("content-type") ?? "").includes("multipart/form-data")) {
+    // 메모리 저장소(로컬)일 때: 파일을 직접 받는다
+    const fd = await req.formData();
+    const f = fd.get("video");
+    if (!(f instanceof File) || f.size > 200 * 1024 * 1024) return Response.json({ error: "영상 파일(200MB 이하)을 골라 주세요" }, { status: 400 });
+    storageKey = `reels/${user!.id}/${newId("rv")}.mp4`;
+    await files.put(storageKey, Buffer.from(await f.arrayBuffer()), f.type || "video/mp4");
+    body = { link: String(fd.get("link") ?? ""), keywords: String(fd.get("keywords") ?? "") };
+  } else {
+    body = (await req.json().catch(() => ({}))) as typeof body;
+    storageKey = String(body.storageKey ?? "");
+  }
   if (!storageKey.startsWith(`reels/${user!.id}/`)) return Response.json({ error: "잘못된 파일 경로예요" }, { status: 400 });
   const link = String(body.link ?? "").trim();
   const sourceUrl = /^https?:\/\/\S+$/.test(link) ? link.slice(0, 300) : undefined;
