@@ -129,7 +129,7 @@ async function Overview({ acts, day, start }: { acts: Awaited<ReturnType<typeof 
               <span><i className="who" style={{ marginLeft: 0 }}>이름</i>어느 서포터즈인지</span>
             </div>
           </div>
-          <div className="cal">
+          <div className="cal homecal">
             {WD.map((w) => <span key={w} className="wd">{w}</span>)}
             {days.map((d) => (
               <OverviewCell key={d} d={d} today={today} selected={selected} items={items.filter((i) => i.date === d)} href={q({ day: d })} />

@@ -656,3 +656,14 @@ button.nav.parent.on-parent{color:#fff;font-weight:800}
 .cell > :not(.cell-hit){position:relative;z-index:1;pointer-events:none}
 .cell > a.chip{pointer-events:auto;color:inherit;text-decoration:none}
 .cell > a.chip:hover{box-shadow:2px 2px 0 var(--ink)}
+
+/* 홈 달력 · 첫 화면 미리보기: 휴대폰에서도 점 대신 '종류 + 제목' 칩을 세로로 (누르면 바로 그 일로) */
+@media (max-width:760px){
+  .homecal .cell,.lp-preview .cell{min-height:76px;padding:4px 3px}
+  .homecal .chip,.lp-preview .chip{display:block;height:auto;padding:3px 4px;border-radius:4px;font-size:10px;line-height:1.25;border-width:1px;overflow:hidden}
+  .homecal .chip b,.lp-preview .chip b{display:block;font-size:9.5px;letter-spacing:-.4px;white-space:nowrap;overflow:hidden;text-overflow:clip}
+  .homecal .chip .ct,.lp-preview .chip .ct{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;font-size:10px;word-break:keep-all;overflow-wrap:anywhere}
+  .homecal .chip .ct br{display:none}
+  .homecal .chip .who,.homecal .clash{display:none}
+  .homecal .chip.k-dead{border-width:1.5px}
+}
