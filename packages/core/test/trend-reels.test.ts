@@ -167,3 +167,27 @@ describe("비슷한 말 · 일부만 맞아도 가져오기", () => {
     expect(await trends.synonymsWithLLM(llm, ["새내기", "AI"])).toEqual({ 새내기: ["신입생", "새터"] });
   });
 });
+
+describe("검색 품질", () => {
+  it("영문은 단어 경계로만: feat 속 ai는 안 맞음", () => {
+    expect(trends.hasWord("△feat. 제언", "AI")).toBe(false);
+    expect(trends.hasWord("AI 비서한테 맡김", "ai")).toBe(true);
+    expect(trends.hasWord("챗GPT로 시간표", "GPT")).toBe(true);
+  });
+
+  it("AI 관련도 0점 글은 빼고, 높은 글이 위로", () => {
+    const concepts = trends.withSynonyms(["새내기", "AI"]);
+    const ps: trends.XPost[] = [
+      { id: "news", text: "KAIST 새내기 전형 폐지 AI 교육 발표 이게 무슨 뜻인지", likes: 2300, reposts: 600, replies: 0, quotes: 0, bookmarks: 0 },
+      { id: "life", text: "새내기인데 AI로 과제 정리하니까 살 것 같음", likes: 4, reposts: 0, replies: 0, quotes: 0, bookmarks: 0 },
+      { id: "spam", text: "새내기 AI 부업 월 300 링크는 프로필", likes: 50, reposts: 0, replies: 0, quotes: 0, bookmarks: 0 },
+    ];
+    const s = trends.summarizeX(ps, ["새내기 AI"], "q", "t", 6, [], concepts, { news: 1, life: 3, spam: 0 });
+    expect(s.top.map((p) => p.id)).toEqual(["life", "news"]);
+  });
+
+  it("AI 관련도 답 읽기 (범위 밖 값은 자른다)", async () => {
+    const llm = { model: "f", tier: "paid", complete: async () => ({ text: JSON.stringify({ scores: [{ id: "a", s: 5 }, { id: "b", s: 0 }, { id: 3, s: 1 }] }), model: "f", inputTokens: 1, outputTokens: 1 }) } as never;
+    expect(await trends.relevanceWithLLM(llm, [{ id: "a", text: "x" }], { words: ["새내기"], account: "" })).toEqual({ a: 3, b: 0 });
+  });
+});

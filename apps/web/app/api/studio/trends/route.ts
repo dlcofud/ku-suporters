@@ -10,6 +10,8 @@ export async function GET(req: Request) {
   const q = new URL(req.url).searchParams.get("q") ?? "";
   const act = await currentActivity(user.id);
   // 쉼표 = 그중 하나, 띄어쓰기 = 모두 포함. 순서는 내 관심 단어와 겹치는 글부터
-  const r = await getXTrends(q.split(","), interestWords(act?.accountKit));
+  const kit = act?.accountKit;
+  const account = [kit?.lab?.brew?.word, kit?.lab?.brew?.identity, act?.name].filter(Boolean).join(" · ");
+  const r = await getXTrends(q.split(","), interestWords(kit), account);
   return Response.json(r);
 }
