@@ -396,6 +396,12 @@ export interface ShootBrief extends ContentBrief {
   subject?: string;
   /** 목표 길이(초). 없으면 참고 릴스 길이(없으면 15초) */
   targetSec?: number;
+  /** 고른 요즘 릴스 형식 (trends/reels.ts) */
+  trendFormat?: { name: string; hook: string; textStyle: string; structure: string; beats: string[] };
+  /** X에서 읽은 요즘 말투 (말투·리듬 참고용, 문장 복사 금지) */
+  trendTone?: { style: string[]; phrases: string[]; examples: string[] };
+  /** AI가 안 될 때 쓸 장면 (형식 카드에서 만든 것). 없으면 기본 장면 틀 */
+  fallbackScenes?: Scene[];
 }
 
 export interface ShootPlan {
@@ -465,6 +471,12 @@ export function buildShootPrompt(b: ShootBrief, img: { ref: number; mood: number
     "- 링크만 있고 사진이 없으면 링크로 알 수 있는 것만 쓰고, 모르는 것은 '참고 사진이 없어 일반적인 릴스 리듬으로 잡았어요'처럼 솔직하게 씁니다.",
     "- 참고 릴스를 그대로 베끼지 않습니다. 형식(리듬·구도·자막 방식)만 빌리고 내용은 이 활동과 사용자 대상으로 새로 씁니다.",
     "",
+    "[요즘 형식·말투]",
+    "- 트렌드형식이 있으면 그 훅·흐름·자막 방식을 따르고, 장면 순서는 형식의 beats를 기본으로 사용자 경험에 맞게 바꿉니다.",
+    "- 요즘말투가 있으면 onScreenText·line·caption의 말투(길이, 반말/존댓말, 표현)만 맞춥니다. 예시 글의 문장·고유명사를 그대로 쓰지 않습니다.",
+    "- 사용자 경험(아이디어·대본)이 중심입니다. 트렌드 표현은 자연스러울 때만 한두 개 섞고, 억지로 넣지 않습니다.",
+    "- AI 티 나는 말 금지: '~해보세요!', '꿀팁 대방출', '완벽한', '필수템', '여러분' 남발, 같은 어미 반복.",
+    "",
     "[분위기 사진 읽기]",
     "- 분위기 사진의 색감·빛·구도·소품 배치를 mood와 palette(대표 색 3~5개, #RRGGBB)로 정리하고, 장면마다 light에 반영합니다.",
     "",
@@ -496,6 +508,8 @@ export function buildShootPrompt(b: ShootBrief, img: { ref: number; mood: number
       대본: b.script?.trim() || "(없음 — 새로 써 주세요)",
       찍을대상과소품: b.subject?.trim() || "(설명 없음)",
       목표길이초: target,
+      트렌드형식: b.trendFormat ?? "(고르지 않음)",
+      요즘말투: b.trendTone ? { 특징: b.trendTone.style, 자주나온표현: b.trendTone.phrases.slice(0, 8), 말투예시_복사금지: b.trendTone.examples.slice(0, 3) } : "(없음)",
       함께보낸사진: { [`참고 장면 (처음 ${img.ref}장)`]: img.ref, [`분위기 사진 (다음 ${img.mood}장)`]: img.mood, [`대상·소품 사진 (마지막 ${img.subject}장)`]: img.subject },
       공고: noticeLines(b.notice),
     },
@@ -558,7 +572,7 @@ export async function planShootAI(llm: LLMClient, b: ShootBrief, images: ShootIm
   const target = shootTargetSec(b);
   const fallback = (): ShootPlan => ({
     analysis: { pace: "", hook: "", textStyle: "", mood: "", palette: [], sound: "", structure: "AI가 연결되지 않아 기본 장면 틀로 만들었어요." },
-    scenes: planScenes({ title: b.title, product: b.product, targetSec: ([15, 20, 30] as const).reduce((p, c) => (Math.abs(c - target) < Math.abs(p - target) ? c : p)) }),
+    scenes: b.fallbackScenes?.length ? b.fallbackScenes : planScenes({ title: b.title, product: b.product, targetSec: ([15, 20, 30] as const).reduce((p, c) => (Math.abs(c - target) < Math.abs(p - target) ? c : p)) }),
     caption: "",
   });
   const usable = llm.vision ? [...images.ref, ...images.mood, ...images.subject] : [];
