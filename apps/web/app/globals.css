@@ -646,3 +646,13 @@ button.nav.parent.on-parent{color:#fff;font-weight:800}
 .x-list li{display:grid;gap:2px;padding:8px 10px;border:1px solid var(--line2);border-radius:8px;background:var(--surface)}
 .x-list li.on{border-color:var(--ink);background:var(--hlbg)}
 .x-list a{justify-self:end}
+
+/* 홈: 서포터즈 줄 전체가 링크, 달력 칩은 바로 그 일로 */
+.ruler.multi a.rrow{color:inherit;text-decoration:none;border-radius:8px;margin:-4px -6px;padding:4px 6px}
+.ruler.multi a.rrow:hover{background:var(--hlbg)}
+.ruler.multi a.rrow:hover .rname b{text-decoration:underline}
+.cell{position:relative}
+.cell-hit{position:absolute;inset:0;border-radius:inherit;z-index:0}
+.cell > :not(.cell-hit){position:relative;z-index:1;pointer-events:none}
+.cell > a.chip{pointer-events:auto;color:inherit;text-decoration:none}
+.cell > a.chip:hover{box-shadow:2px 2px 0 var(--ink)}
