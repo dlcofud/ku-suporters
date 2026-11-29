@@ -227,7 +227,7 @@ function LabResult({ brew, bioMax, toDraft }: { brew: account.LabBrew; bioMax: n
         ))}
       </div>
       <div className="grid" style={{ gap: 6 }}>
-        <b className="small">이름 칸</b>
+        <b className="small">이름 칸 <span className="muted">· 인스타는 14일에 2번만 바꿀 수 있어서, 확실할 때만 바꿔요</span></b>
         {brew.names.map((x) => (
           <div key={x} className="row between acct-line">
             <span>{x}</span>

@@ -66,6 +66,7 @@ export function InstaProfileSync({
                 <b className="small">
                   {LABEL[f]}
                   {f === "bio" && <span className="muted"> ({(vals.bio ?? "").length}/{bioMax}자)</span>}
+                  {f === "name" && <span className="muted"> · 인스타는 14일에 2번만 바꿀 수 있어요</span>}
                 </b>
                 <span className={same ? "tag k-post" : "tag k-hl"}>{same ? "인스타와 같음 ✓" : "인스타와 달라요"}</span>
               </div>
@@ -93,6 +94,11 @@ export function InstaProfileSync({
             인스타에서 바꾸기 ↗{diff.length ? ` (${diff.length}칸)` : ""}
           </a>
         </div>
+        {diff.includes("name") && (
+          <p className="note warn small" style={{ margin: 0 }}>
+            이름 칸은 인스타에서 <b>14일 동안 2번까지만</b> 바꿀 수 있어요. 확실할 때만 바꾸고, 아직 고민 중이면 소개글·링크만 먼저 바꿔도 돼요.
+          </p>
+        )}
         {diff.length > 0 && <span className="small muted">① 다른 칸의 복사 → ② 인스타 프로필 편집에 붙여넣고 완료 → ③ 이 화면으로 돌아오면 자동 확인</span>}
       </form>
     </div>
