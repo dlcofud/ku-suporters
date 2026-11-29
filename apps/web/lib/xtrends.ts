@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
-import { trends } from "@supportlab/core";
+import { trends, type account } from "@supportlab/core";
 import { files } from "./repo";
+import { getLLM, llmStatus } from "./llm";
 
 /**
  * X 트렌드 읽기 (공식 API, 쓴 만큼 과금).
@@ -11,6 +12,13 @@ import { files } from "./repo";
  *   → 최악이어도 하루 10 × 20개 × $0.005 = $1
  * - 키(X_BEARER_TOKEN)는 Vercel 환경 변수에만 둔다.
  */
+
+/** 하루 캐시에는 정리한 글(@아이디·링크 제거, 280자)과 지표만 둔다. 순서는 사용자마다 다르게 매긴다 */
+interface XCache {
+  query: string;
+  posts: trends.XPost[];
+  at: string;
+}
 
 export type XTrendResult =
   | ({ ok: true; cached: boolean } & trends.XTrendSummary)
@@ -29,7 +37,19 @@ export function xTrendsOn(): boolean {
 }
 
 export function normalizeKeywords(raw: string[]): string[] {
-  return [...new Set(raw.map((k) => k.trim().replace(/\s+/g, " ").slice(0, 20)).filter((k) => k.length >= 2))].slice(0, 4);
+  return [...new Set(raw.map((k) => k.trim().replace(/\s+/g, " ").slice(0, 40)).filter((k) => k.length >= 2))].slice(0, 4);
+}
+
+/** 내 관심 단어: 계정 한 단어 · 실험실 답에서 뽑은 단어 · 관심 분야 · 전에 고른 글의 단어 */
+export function interestWords(kit: account.AccountState | undefined): string[] {
+  if (!kit) return [];
+  const words = [
+    kit.lab?.brew?.word ?? "",
+    ...(kit.lab?.ingredients ?? []).flatMap((i) => i.words ?? []),
+    ...(kit.profile?.interest ?? "").split(/[,·\s]+/),
+    ...(kit.trendLikes ?? []),
+  ];
+  return [...new Set(words.map((w) => w.trim()).filter((w) => w.length >= 2 && !w.startsWith("@")))].slice(0, 40);
 }
 
 async function readJson<T>(key: string): Promise<T | undefined> {
@@ -44,30 +64,69 @@ async function readJson<T>(key: string): Promise<T | undefined> {
 
 const writeJson = (key: string, v: unknown) => files.put(key, Buffer.from(JSON.stringify(v)), "application/json");
 
-export async function getXTrends(rawKeywords: string[]): Promise<XTrendResult> {
+/** 비슷한 말: 단어마다 한 번 AI에게 묻고 Storage에 오래 둔다 (AI가 없거나 실패하면 기본 사전만) */
+async function synonymsFor(words: string[]): Promise<Record<string, string[]>> {
+  const key = (w: string) => `cache/xsyn/${createHash("sha1").update(w.toLowerCase()).digest("hex").slice(0, 16)}.json`;
+  const out: Record<string, string[]> = {};
+  const missing: string[] = [];
+  for (const w of words) {
+    const hit = await readJson<string[]>(key(w));
+    if (hit) out[w] = hit;
+    else missing.push(w);
+  }
+  if (missing.length && llmStatus().mode !== "demo") {
+    try {
+      const got = await trends.synonymsWithLLM(getLLM(), missing);
+      for (const w of missing) {
+        out[w] = got[w] ?? [];
+        await writeJson(key(w), out[w]).catch(() => undefined);
+      }
+    } catch (e) {
+      console.error("[x] 비슷한 말 실패", e instanceof Error ? e.message.slice(0, 120) : e);
+    }
+  }
+  return out;
+}
+
+export async function getXTrends(rawKeywords: string[], interests: string[] = []): Promise<XTrendResult> {
   const keywords = normalizeKeywords(rawKeywords);
-  const query = trends.buildXQuery(keywords);
-  if (!query) return { ok: false, reason: "empty", message: "검색어를 2글자 이상 넣어 주세요." };
+  const words = trends.conceptWords(keywords);
+  if (!words.length) return { ok: false, reason: "empty", message: "검색어를 2글자 이상 넣어 주세요." };
+  const concepts = trends.withSynonyms(words, await synonymsFor(words));
+  const query = trends.buildConceptQuery(concepts);
   const day = kstDay();
   const slug = createHash("sha1").update(query).digest("hex").slice(0, 16);
   const cacheKey = `cache/xtrends/${day}/${slug}.json`;
-  const hit = await readJson<trends.XTrendSummary>(cacheKey);
-  if (hit) return { ok: true, cached: true, ...hit };
+  const summarize = (c: XCache, cached: boolean): XTrendResult => ({ ok: true, cached, ...trends.summarizeX(c.posts, keywords, c.query, c.at, 6, interests, concepts) });
+  const hit = await readJson<XCache>(cacheKey);
+  if (hit?.posts) return summarize(hit, true);
 
   const token = cleanBearer(process.env.X_BEARER_TOKEN);
   if (!token) return { ok: false, reason: "off", message: "X 연결이 아직 안 돼 있어요. 릴스 형식 카드만 골라도 만들 수 있어요." };
 
   const countKey = `cache/xtrends/${day}/_count.json`;
   const max = num(process.env.X_DAILY_FETCH_MAX, 10, 0, 200);
-  const used = (await readJson<{ n: number }>(countKey))?.n ?? 0;
+  let used = (await readJson<{ n: number }>(countKey))?.n ?? 0;
   if (used >= max) return { ok: false, reason: "limit", message: "오늘 새로 불러올 수 있는 횟수를 다 썼어요. 이미 불러온 검색어는 계속 볼 수 있어요." };
-  await writeJson(countKey, { n: used + 1 }).catch(() => undefined);
+  const spend = async () => {
+    used += 1;
+    await writeJson(countKey, { n: used }).catch(() => undefined);
+  };
+  await spend();
 
   try {
-    const posts = await trends.searchRecentX(token, query, { maxResults: num(process.env.X_MAX_RESULTS, 20, 10, 100) });
-    const summary = trends.summarizeX(posts, keywords, query, new Date().toISOString());
-    await writeJson(cacheKey, summary).catch((e) => console.error("[x] 캐시 저장 실패", e instanceof Error ? e.message : e));
-    return { ok: true, cached: false, ...summary };
+    const maxResults = num(process.env.X_MAX_RESULTS, 20, 10, 100);
+    let posts = await trends.searchRecentX(token, query, { maxResults });
+    // 두 단어 모두 맞는 글이 적으면 한 단어만 맞는 글도 더 가져온다 (하루 횟수 안에서만)
+    if (words.length === 2 && posts.length < 8 && used < max) {
+      await spend();
+      const more = await trends.searchRecentX(token, trends.buildConceptQuery(concepts, 1), { maxResults }).catch(() => []);
+      const seen = new Set(posts.map((p) => p.id));
+      posts = [...posts, ...more.filter((p) => !seen.has(p.id))];
+    }
+    const cache: XCache = { query, at: new Date().toISOString(), posts: posts.map((p) => ({ ...p, text: trends.cleanExcerpt(p.text, 280) })) };
+    await writeJson(cacheKey, cache).catch((e) => console.error("[x] 캐시 저장 실패", e instanceof Error ? e.message : e));
+    return summarize(cache, false);
   } catch (e) {
     const status = e instanceof trends.XApiError ? e.status : 0;
     // 키 자체는 남기지 않고, 모양만 남겨 원인을 찾는다

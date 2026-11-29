@@ -1,4 +1,4 @@
-import { content, trends, type llm } from "@supportlab/core";
+import { content, trends, account, type llm } from "@supportlab/core";
 import { currentUser, currentActivity } from "@/lib/session";
 import { files, repo } from "@/lib/repo";
 import { withCredits, briefFor } from "@/lib/aiwork";
@@ -43,7 +43,7 @@ export async function POST(req: Request) {
   const t = parseJson<Record<string, unknown>>("trend", {});
   const fmt = trends.reelFormat(typeof t.format === "string" ? t.format : undefined);
   const tone = { style: strs(t.style, 6, 60), phrases: strs(t.phrases, 10, 20), examples: strs(t.examples, 3, 140) };
-  const trendKeywords = strs(t.keywords, 4, 20);
+  const trendKeywords = strs(t.keywords, 4, 40);
   let refCuts = parseJson<number[]>("refCuts", []).map(Number).filter((n) => Number.isFinite(n) && n > 0).slice(0, 40);
   const frameKeys = parseJson<string[]>("frameKeys", []).filter((k) => typeof k === "string" && k.startsWith(`refs/${user.id}/${planItemId}/frames/`)).slice(0, 10);
 
@@ -82,6 +82,11 @@ export async function POST(req: Request) {
 
   await repo.setScenes(user.id, planItemId, r.value.scenes);
   item.shoot = { refLinks: links, script: script || undefined, subject: subject || undefined, targetSec, analysis: r.source === "ai" ? r.value.analysis : undefined, refCuts: refCuts.length ? refCuts : undefined, format: fmt?.id, trendKeywords: trendKeywords.length ? trendKeywords : undefined, at: new Date().toISOString() };
+  // 고른 글의 단어를 기억해 다음 검색 때 비슷한 글을 위로 올린다
+  if (tone.examples.length) {
+    const liked = tone.examples.flatMap((t) => account.extractKeywords(t, 6)).filter((w) => !w.startsWith("@"));
+    act.accountKit = { ...(act.accountKit ?? {}), trendLikes: [...new Set([...liked, ...(act.accountKit?.trendLikes ?? [])])].slice(0, 30) };
+  }
   item.idea = idea || item.idea;
   item.product = product || item.product;
   if (r.value.caption && !item.caption) item.caption = r.value.caption;
