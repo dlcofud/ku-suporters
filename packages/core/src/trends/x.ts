@@ -26,6 +26,8 @@ export interface XPost {
 
 export interface XTrendPost {
   id: string;
+  /** 내 관심과 겹친 단어 (왜 추천됐는지) */
+  why?: string[];
   /** @아이디·링크를 지운 짧은 발췌 (120자 이내) */
   excerpt: string;
   url: string;
@@ -45,16 +47,47 @@ export interface XTrendSummary {
   style: string[];
   /** 읽은 글 수 */
   count: number;
+  /** 관련 없거나 거친 글이라 뺀 수 */
+  dropped?: number;
   at: string;
 }
 
-/** 검색어 → X 검색식. 한국어 원글만, 리트윗·답글·링크 글(광고성) 제외. 512자 제한 */
-export function buildXQuery(keywords: string[]): string {
-  const kw = [...new Set(keywords.map((k) => k.trim().replace(/["()]/g, "")).filter((k) => k.length >= 2))].slice(0, 4);
-  if (!kw.length) return "";
-  const terms = kw.map((k) => (/\s/.test(k) ? `"${k}"` : k));
+/** "새내기AI"처럼 붙은 한글·영문·숫자를 나눈다 → ["새내기", "AI"] */
+export function splitCompound(w: string): string[] {
+  return w
+    .replace(/([가-힣])([A-Za-z0-9])/g, "$1 $2")
+    .replace(/([A-Za-z0-9])([가-힣])/g, "$1 $2")
+    .split(/\s+/)
+    .map((x) => x.replace(/["()#]/g, "").trim())
+    .filter((x) => x.length >= 2 || /^[A-Za-z]{2,}$/.test(x) || /^[가-힣]{2,}$/.test(x));
+}
+
+/**
+ * 검색어 → X 검색식.
+ * - 쉼표로 나눈 묶음은 "그중 하나"(OR), 묶음 안의 띄어쓰기는 "모두 포함"(AND)
+ * - "새내기AI" 같은 합성어는 "새내기 AI"(둘 다 포함)로 바꾼다 → 그대로 검색하면 거의 안 나온다
+ * - 한국어 원글만, 리트윗·답글·링크 글(광고성) 제외. 512자 제한
+ */
+export function buildXQuery(groups: string[]): string {
+  const seen = new Set<string>();
+  const terms: string[] = [];
+  for (const g of groups) {
+    const words = [...new Set(g.split(/\s+/).flatMap(splitCompound))].slice(0, 4);
+    if (!words.length) continue;
+    const key = words.join(" ").toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    terms.push(words.length > 1 ? `(${words.join(" ")})` : words[0]!);
+    if (terms.length >= 4) break;
+  }
+  if (!terms.length) return "";
   const head = terms.length > 1 ? `(${terms.join(" OR ")})` : terms[0]!;
   return `${head} lang:ko -is:retweet -is:reply -has:links`.slice(0, 512);
+}
+
+/** 검색식에 들어간 단어들 (관련도 계산용) */
+export function queryWords(groups: string[]): string[] {
+  return [...new Set(groups.flatMap((g) => g.split(/\s+/).flatMap(splitCompound)).map((w) => w.toLowerCase()))];
 }
 
 export class XApiError extends Error {
@@ -139,19 +172,56 @@ export function describeStyle(posts: XPost[]): string[] {
   return out;
 }
 
-/** 검색 결과 → 화면·생성에 쓸 요약 */
-export function summarizeX(posts: XPost[], keywords: string[], query: string, at: string, topN = 6): XTrendSummary {
-  const ranked = [...posts].sort((a, b) => engagement(b) - engagement(a));
+/** 거친 말·욕설 (예시·표현에서 뺀다) */
+const ROUGH = /(ㅈㄴ|존나|졸라|ㅅㅂ|시발|씨발|씨바|ㅆㅂ|개새|병신|ㅂㅅ|ㅁㅊ|미친놈|지랄|좆|닥쳐)/;
+/** 자모만 있는 말(ㅋㅋ, ㅈㄴ)은 '자주 나온 표현'에서 뺀다 */
+const JAMO_ONLY = /^[ㄱ-ㅎㅏ-ㅣ]+$/;
+
+export interface RankContext {
+  /** 검색어에 들어간 단어 */
+  query: string[];
+  /** 내 관심 단어 (계정 한 단어, 실험실 답에서 뽑은 단어, 관심 분야, 전에 고른 글의 단어) */
+  interests: string[];
+}
+
+/**
+ * '좋아요 수'만이 아니라 '나한테 추천될 만한' 순서로.
+ *   관심 단어와 겹칠수록 ↑ (가장 크게), 반응(좋아요·퍼가기·저장)은 로그로 눌러서 ↑,
+ *   너무 짧거나 해시태그·거친 말 위주면 ↓ / 뺌
+ */
+export function rankForUser(posts: XPost[], ctx: RankContext): { post: XPost; score: number; why: string[] }[] {
+  const interests = [...new Set(ctx.interests.flatMap(splitCompound).map((w) => w.toLowerCase()))].filter((w) => !ctx.query.includes(w));
+  return posts
+    .map((p) => {
+      const text = cleanExcerpt(p.text, 1000);
+      const low = text.toLowerCase();
+      const why = interests.filter((w) => low.includes(w));
+      const qHit = ctx.query.filter((w) => low.includes(w)).length;
+      const body = text.replace(/#[^\s#]+/g, "").trim();
+      let score = 3 * why.length + qHit + Math.log10(1 + engagement(p));
+      if (body.length < 12) score -= 2;
+      if (body.length >= 20 && body.length <= 160) score += 0.5;
+      if (ROUGH.test(text)) score -= 4;
+      return { post: p, score: Math.round(score * 100) / 100, why };
+    })
+    .filter((x) => !ROUGH.test(x.post.text) || x.why.length > 0)
+    .sort((a, b) => b.score - a.score);
+}
+
+/** 검색 결과 → 화면·생성에 쓸 요약 (내 관심 순) */
+export function summarizeX(posts: XPost[], keywords: string[], query: string, at: string, topN = 6, interests: string[] = []): XTrendSummary {
+  const qWords = queryWords(keywords);
+  const ranked = rankForUser(posts, { query: qWords, interests });
   const top = ranked
-    .map((p) => ({ id: p.id, excerpt: cleanExcerpt(p.text), url: `https://x.com/i/web/status/${p.id}`, score: engagement(p), likes: p.likes, reposts: p.reposts }))
-    .filter((p) => p.excerpt.length >= 8)
+    .map(({ post: p, score, why }) => ({ id: p.id, excerpt: cleanExcerpt(p.text), url: `https://x.com/i/web/status/${p.id}`, score, likes: p.likes, reposts: p.reposts, why }))
+    .filter((p) => p.excerpt.replace(/#[^\s#]+/g, "").trim().length >= 8)
     .slice(0, topN);
-  const skip = new Set(keywords.map((k) => k.toLowerCase()));
+  const kept = ranked.map((r) => r.post);
   const counts = new Map<string, number>();
-  for (const p of posts) {
+  for (const p of kept) {
     for (const w of new Set(extractKeywords(cleanExcerpt(p.text, 1000), 8))) {
       const k = w.toLowerCase();
-      if (w.startsWith("@") || skip.has(k) || [...skip].some((s) => k.includes(s))) continue;
+      if (w.startsWith("@") || JAMO_ONLY.test(w) || ROUGH.test(w) || qWords.includes(k) || qWords.some((q) => k.includes(q))) continue;
       counts.set(w, (counts.get(w) ?? 0) + 1);
     }
   }
@@ -160,5 +230,5 @@ export function summarizeX(posts: XPost[], keywords: string[], query: string, at
     .sort((a, b) => b[1] - a[1])
     .slice(0, 10)
     .map(([w]) => w);
-  return { query, keywords, top, phrases, style: describeStyle(posts), count: posts.length, at };
+  return { query, keywords, top, phrases, style: describeStyle(kept), count: posts.length, dropped: posts.length - kept.length, at };
 }

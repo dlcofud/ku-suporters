@@ -17,7 +17,8 @@ interface XTrend {
   cached?: boolean;
   message?: string;
   keywords?: string[];
-  top?: { id: string; excerpt: string; url: string; likes: number; reposts: number }[];
+  top?: { id: string; excerpt: string; url: string; likes: number; reposts: number; why?: string[] }[];
+  dropped?: number;
   phrases?: string[];
   style?: string[];
   count?: number;
@@ -103,13 +104,14 @@ export function TrendPicker({ formats, defaultKeywords, xOn, value, onChange, di
         ) : (
           <>
             <div className="row" style={{ gap: 6 }}>
-              <input type="text" value={q} onChange={(e) => setQ(e.target.value)} placeholder="검색어 (쉼표로 최대 4개) 예: 자취요리, 시험기간" style={{ flex: 1, minWidth: 200 }} disabled={disabled || loading} />
+              <input type="text" value={q} onChange={(e) => setQ(e.target.value)} placeholder="예: 새내기 AI, 신입생 시간표" style={{ flex: 1, minWidth: 200 }} disabled={disabled || loading} />
               <button type="button" className="btn" onClick={() => void load()} disabled={disabled || loading || !q.trim()}>{loading ? "불러오는 중…" : "요즘 글 보기"}</button>
             </div>
+            <span className="small muted">띄어쓰기 = <b>모두 포함</b> · 쉼표 = <b>그중 하나</b>. &ldquo;새내기AI&rdquo;처럼 붙여 쓰면 &ldquo;새내기 AI&rdquo;로 나눠 찾아요.</span>
             {x && !x.ok && <p className="note warn small" style={{ margin: 0 }}>{x.message}</p>}
             {x?.ok && (
               <div className="grid" style={{ gap: 8 }}>
-                <span className="small muted">글 {x.count}개를 읽었어요{x.cached ? " (오늘 불러온 결과)" : ""}. 말투만 참고하고 문장은 그대로 쓰지 않아요.</span>
+                <span className="small muted">글 {x.count}개를 읽고{x.dropped ? ` 거친 글 ${x.dropped}개를 뺀 뒤` : ""} <b>내 계정 관심사와 가까운 순</b>으로 보여 줘요{x.cached ? " (오늘 불러온 결과)" : ""}. 말투만 참고하고 문장은 그대로 쓰지 않아요.</span>
                 {!!x.style?.length && <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>{x.style.map((s) => <span key={s} className="tag">{s}</span>)}</div>}
                 {!!x.phrases?.length && (
                   <span className="small">자주 나온 표현: {x.phrases.map((p) => <span key={p} className="tag k-hl" style={{ marginRight: 4 }}>{p}</span>)}</span>
@@ -123,12 +125,13 @@ export function TrendPicker({ formats, defaultKeywords, xOn, value, onChange, di
                           <input type="checkbox" checked={on} onChange={() => toggleEx(p.excerpt)} disabled={disabled || (!on && value.examples.length >= 3)} />
                           <span className="small">{p.excerpt}</span>
                         </label>
+                        {!!p.why?.length && <span className="small muted">내 관심: {p.why.join(" · ")}</span>}
                         <a className="small muted" href={p.url} target="_blank" rel="noreferrer">♥ {p.likes} · 원문 ↗</a>
                       </li>
                     );
                   })}
                 </ul>
-                <span className="small muted">말투를 따라 하고 싶은 글을 최대 3개 고르세요 (안 골라도 위 말투 특징은 반영돼요).</span>
+                <span className="small muted">말투를 따라 하고 싶은 글을 최대 3개 고르세요. 고른 글의 단어는 기억해 두고 <b>다음 검색 때 비슷한 글을 위로</b> 올려요.</span>
               </div>
             )}
           </>

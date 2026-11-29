@@ -30,7 +30,9 @@ describe("릴스 형식 카드", () => {
 
 describe("X 트렌드", () => {
   it("검색식: 한국어 원글만, 여러 단어는 OR, 띄어쓰기는 따옴표", () => {
-    expect(trends.buildXQuery(["자취요리", "자취 꿀팁", "자취요리", "a"])).toBe('(자취요리 OR "자취 꿀팁") lang:ko -is:retweet -is:reply -has:links');
+    expect(trends.buildXQuery(["자취요리", "자취 꿀팁", "자취요리", "a"])).toBe("(자취요리 OR (자취 꿀팁)) lang:ko -is:retweet -is:reply -has:links");
+    expect(trends.buildXQuery(["새내기AI"])).toBe("(새내기 AI) lang:ko -is:retweet -is:reply -has:links");
+    expect(trends.splitCompound("갤럭시S26리뷰")).toEqual(["갤럭시", "S26", "리뷰"]);
     expect(trends.buildXQuery(["시험기간"])).toBe("시험기간 lang:ko -is:retweet -is:reply -has:links");
     expect(trends.buildXQuery([" "])).toBe("");
   });
@@ -54,6 +56,21 @@ describe("X 트렌드", () => {
     expect(s.top.every((p) => !p.excerpt.includes("@"))).toBe(true);
     expect(s.style[0]).toMatch(/평균/);
     expect(s.count).toBe(3);
+  });
+
+  it("관심 단어와 겹치는 글이 좋아요 많은 글보다 위로, 거친 말·자모 표현은 뺀다", () => {
+    const ps: trends.XPost[] = [
+      { id: "a", text: "새내기 따먹기 ㅈㄴ 웃김 ㅈㄴ", likes: 1600, reposts: 100, replies: 0, quotes: 0, bookmarks: 0 },
+      { id: "b", text: "새내기 때 AI로 시간표 짜봤는데 이거 진짜 편함", likes: 12, reposts: 1, replies: 0, quotes: 0, bookmarks: 2 },
+      { id: "c", text: "새내기 친구 만들기 ㅈㄴ 어렵다", likes: 300, reposts: 0, replies: 0, quotes: 0, bookmarks: 0 },
+      { id: "d", text: "새내기 시간표 꿀팁 공유함", likes: 40, reposts: 0, replies: 0, quotes: 0, bookmarks: 1 },
+    ];
+    const s = trends.summarizeX(ps, ["새내기"], "q", "t", 6, ["시간표", "AI"]);
+    expect(s.top[0]!.id).toBe("b");
+    expect(s.top[0]!.why).toEqual(["시간표", "ai"]);
+    expect(s.top.map((p) => p.id)).not.toContain("a");
+    expect(s.phrases).not.toContain("ㅈㄴ");
+    expect(s.dropped).toBeGreaterThan(0);
   });
 
   it("말투: 반말 위주·ㅋㅋ를 알아챈다", () => {

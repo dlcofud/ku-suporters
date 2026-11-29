@@ -207,6 +207,8 @@ export type AccountState = Partial<AccountKit> & {
    * 화면은 인스타에서 읽어 온 지금 값과 비교해 '반영됐어요'를 보여 준다.
    */
   draft?: ProfileDraft;
+  /** X 말투 참고에서 사용자가 고른 글의 단어 (다음 검색 때 비슷한 글을 위로 올린다, 최대 30개) */
+  trendLikes?: string[];
 };
 
 export interface ProfileCheck {
