@@ -66,7 +66,8 @@ const writeJson = (key: string, v: unknown) => files.put(key, Buffer.from(JSON.s
 
 /** 비슷한 말: 단어마다 한 번 AI에게 묻고 Storage에 오래 둔다 (AI가 없거나 실패하면 기본 사전만) */
 async function synonymsFor(words: string[]): Promise<Record<string, string[]>> {
-  const key = (w: string) => `cache/xsyn/${createHash("sha1").update(w.toLowerCase()).digest("hex").slice(0, 16)}.json`;
+  // v2: 맥락을 주고 넓어지는 말(1학년)·엉뚱한 말(지각생)을 빼도록 바꿔서 예전 캐시는 버린다
+  const key = (w: string) => `cache/xsyn2/${createHash("sha1").update(w.toLowerCase()).digest("hex").slice(0, 16)}.json`;
   const out: Record<string, string[]> = {};
   const missing: string[] = [];
   for (const w of words) {
@@ -88,7 +89,23 @@ async function synonymsFor(words: string[]): Promise<Record<string, string[]>> {
   return out;
 }
 
-export async function getXTrends(rawKeywords: string[], interests: string[] = []): Promise<XTrendResult> {
+/** AI 관련도 (검색어 · 내 관심이 같으면 하루 한 번만 묻는다) */
+async function aiScores(c: XCache, words: string[], interests: string[], account: string): Promise<Record<string, number> | undefined> {
+  if (!c.posts.length || llmStatus().mode === "demo") return undefined;
+  const key = `cache/xrank/${kstDay()}/${createHash("sha1").update(`${c.query}|${account}|${interests.slice(0, 12).join(",")}`).digest("hex").slice(0, 16)}.json`;
+  const hit = await readJson<Record<string, number>>(key);
+  if (hit) return hit;
+  try {
+    const got = await trends.relevanceWithLLM(getLLM(), c.posts.map((p) => ({ id: p.id, text: p.text })), { words: [...words, ...interests.slice(0, 8)], account });
+    if (Object.keys(got).length) await writeJson(key, got).catch(() => undefined);
+    return got;
+  } catch (e) {
+    console.error("[x] AI 관련도 실패", e instanceof Error ? e.message.slice(0, 120) : e);
+    return undefined;
+  }
+}
+
+export async function getXTrends(rawKeywords: string[], interests: string[] = [], account = ""): Promise<XTrendResult> {
   const keywords = normalizeKeywords(rawKeywords);
   const words = trends.conceptWords(keywords);
   if (!words.length) return { ok: false, reason: "empty", message: "검색어를 2글자 이상 넣어 주세요." };
@@ -97,9 +114,13 @@ export async function getXTrends(rawKeywords: string[], interests: string[] = []
   const day = kstDay();
   const slug = createHash("sha1").update(query).digest("hex").slice(0, 16);
   const cacheKey = `cache/xtrends/${day}/${slug}.json`;
-  const summarize = (c: XCache, cached: boolean): XTrendResult => ({ ok: true, cached, ...trends.summarizeX(c.posts, keywords, c.query, c.at, 6, interests, concepts) });
+  const summarize = async (c: XCache, cached: boolean): Promise<XTrendResult> => ({
+    ok: true,
+    cached,
+    ...trends.summarizeX(c.posts, keywords, c.query, c.at, 6, interests, concepts, await aiScores(c, words, interests, account)),
+  });
   const hit = await readJson<XCache>(cacheKey);
-  if (hit?.posts) return summarize(hit, true);
+  if (hit?.posts) return await summarize(hit, true);
 
   const token = cleanBearer(process.env.X_BEARER_TOKEN);
   if (!token) return { ok: false, reason: "off", message: "X 연결이 아직 안 돼 있어요. 릴스 형식 카드만 골라도 만들 수 있어요." };
@@ -126,7 +147,7 @@ export async function getXTrends(rawKeywords: string[], interests: string[] = []
     }
     const cache: XCache = { query, at: new Date().toISOString(), posts: posts.map((p) => ({ ...p, text: trends.cleanExcerpt(p.text, 280) })) };
     await writeJson(cacheKey, cache).catch((e) => console.error("[x] 캐시 저장 실패", e instanceof Error ? e.message : e));
-    return summarize(cache, false);
+    return await summarize(cache, false);
   } catch (e) {
     const status = e instanceof trends.XApiError ? e.status : 0;
     // 키 자체는 남기지 않고, 모양만 남겨 원인을 찾는다
