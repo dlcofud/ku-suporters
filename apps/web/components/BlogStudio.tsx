@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { content } from "@supportlab/core";
+import * as content from "@supportlab/core/content/shared";
 import { photoToBlogJpeg, uploadJpeg, postJson } from "@/lib/imageClient";
 import { CopyButton } from "./CopyButton";
 

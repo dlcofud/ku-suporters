@@ -25,7 +25,8 @@ import { readImagesText, imageType, type OcrImage } from "./ocr";
 import { manualMedia } from "./media";
 import { getLLM, llmStatus } from "./llm";
 import { publisherFor } from "./publisher";
-import { publicBase, fixDemoUrls, imgPath } from "./publicUrl";
+import { publicBase, fixDemoUrls, imgPath, signKey } from "./publicUrl";
+import { hit, clientIp, LIMITS } from "./ratelimit";
 import { loadRoleConfig, saveRoleConfig, envRoleLists } from "./roles";
 import { ffmpegPath, captionFont } from "./ffmpeg";
 import { withCredits, briefFor } from "./aiwork";
@@ -49,6 +50,8 @@ const back = (path: string, error: string, extra: Record<string, string> = {}) =
   redirect(`${path}?${new URLSearchParams({ error, ...extra }).toString()}`);
 
 export async function signup(formData: FormData) {
+  // 가입 보너스 크레딧을 노린 계정 찍어내기 방지
+  if (!hit(`signup:${await clientIp()}`, LIMITS.signupPerIpHour, 3600_000).ok) back("/", "같은 곳에서 가입이 너무 많아요. 한 시간 뒤에 다시 해 주세요.");
   const idCheck = auth.validateLoginId(String(formData.get("loginId") || ""));
   const keep = { id: String(formData.get("loginId") || "").slice(0, 20), nick: String(formData.get("nickname") || "").slice(0, 20) };
   if (!idCheck.ok) back("/", idCheck.error, keep);
@@ -76,6 +79,8 @@ export async function loginAction(formData: FormData) {
   const loginId = String(formData.get("loginId") || "").trim().toLowerCase();
   const pw = String(formData.get("password") || "");
   if (!loginId || !pw) back("/login", "아이디와 비밀번호를 넣어 주세요.", { id: loginId });
+  // 여러 아이디를 돌려 가며 찍어 보는 것 방지 (아이디별 잠금과 별도로 IP별)
+  if (!hit(`login:${await clientIp()}`, LIMITS.loginPerIp15m, 15 * 60_000).ok) back("/login", "로그인 시도가 너무 많아요. 15분 뒤에 다시 해 주세요.", { id: loginId });
   const wait = throttle.lockedFor(loginId);
   if (wait) back("/login", `여러 번 틀려서 잠시 잠겼어요. ${Math.ceil(wait / 60)}분 뒤에 다시 해 주세요.`, { id: loginId });
   const found = await repo.findLogin(loginId);
@@ -670,7 +675,7 @@ export async function scheduleAction(formData: FormData) {
   const r = await repo.getRender(renderId);
   if (!r || r.userId !== user.id) redirect("/studio");
   // 인스타 서버가 가져갈 공개 https 주소: /api/media 가 저장소 파일을 넘겨준다
-  const mediaUrl = `${await publicBase()}/api/media/${r.id}`;
+  const mediaUrl = `${await publicBase()}/api/media/${r.id}?s=${signKey(`render:${r.id}`)}`;
   const local = String(formData.get("publishAt") || "");
   const publishAt = new Date(`${local}:00+09:00`).toISOString();
   let post: publish.ScheduledPost | undefined;

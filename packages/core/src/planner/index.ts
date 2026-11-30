@@ -9,8 +9,8 @@
  */
 
 import type { ContentFormat, ISODate } from "../shared.js";
-import type { CardDeck, PostMode, OverlayPos } from "../content/feed.js";
-import type { BlogDraft, BlogMission } from "../content/blog.js";
+import type { CardDeck, PostMode, OverlayPos } from "../content/feed-shared.js";
+import type { BlogDraft, BlogMission } from "../content/feed-shared.js";
 import { addDays, diffDays, FORMAT_LABEL } from "../shared.js";
 
 export type PlanItemKind = "content" | "checkpoint" | "portfolio" | "final_check" | "deadline";

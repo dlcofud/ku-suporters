@@ -9,7 +9,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { randomUUID } from "node:crypto";
+import { randomUUID, randomBytes } from "node:crypto";
 import { credits, type contribution as C, type notice as N, type planner as P, type skeleton as S, type publish as PB, type feedback as F, type content as CT, type account as A, trends as T, type apply as AP, type billing as B } from "@supportlab/core";
 
 /* ------------------------------------------------------------------ */
@@ -665,7 +665,8 @@ if (!g.__slRepo) {
 export const repo = g.__slRepo!.repo;
 export const files = g.__slRepo!.files;
 
-export const newId = (p: string) => `${p}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+/** 추측할 수 없는 ID (시간 + 암호학적 난수 12자). 주소에 들어가는 ID도 있어서 Math.random을 쓰지 않는다 */
+export const newId = (p: string) => `${p}_${Date.now().toString(36)}${randomBytes(9).toString("base64url")}`;
 
 export function todayISO(): string {
   return new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);

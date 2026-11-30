@@ -1,6 +1,8 @@
 import { createReadStream, statSync, existsSync } from "node:fs";
 import { Readable } from "node:stream";
 import { repo, files } from "@/lib/repo";
+import { currentUser } from "@/lib/session";
+import { verifyKey } from "@/lib/publicUrl";
 
 /**
  * 편집된 릴스 파일 제공. 미리보기와, 예약 게시 때 인스타 서버가 영상을 가져가는 주소로 쓴다.
@@ -11,6 +13,12 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const { id } = await params;
   const r = await repo.getRender(id);
   if (!r) return new Response("없음", { status: 404 });
+  // 주인(로그인) 또는 예약 게시 때 넣어 둔 서명이 있어야 열린다 (인스타 서버가 가져갈 때는 서명)
+  const sig = new URL(req.url).searchParams.get("s") ?? "";
+  if (!(sig && verifyKey(`render:${id}`, sig))) {
+    const me = await currentUser();
+    if (me?.id !== r.userId) return new Response("없음", { status: 404 });
+  }
   const signed = await files.signedUrl(r.storageKey, 3600);
   if (signed) return Response.redirect(signed, 302);
   const path = files.localPath(r.storageKey);

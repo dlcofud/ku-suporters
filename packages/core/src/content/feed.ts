@@ -17,101 +17,23 @@ import type { LLMClient, LLMImage } from "../llm/index.js";
 import { extractJson } from "../llm/index.js";
 import type { ContentBrief, AiResult } from "./ai.js";
 import { inventedNumbers } from "./ai.js";
+import {
+  CAROUSEL_MAX, CARD_MIN, COVER_MAX, TITLE_MAX, BODY_MAX, CARD_TYPES, slideRoles, HEADLINE_MAX, SUB_MAX, SINGLE_BODY_MAX,
+  type CardType, type CardSlide, type CardDeck, type PostMode, type PostPlan,
+} from "./feed-shared.js";
+export * from "./feed-shared.js";
 
-export const FEED_W = 1080;
-export const FEED_H = 1350;
-/** 자동 게시(캐러셀) 최대 장수 */
-export const CAROUSEL_MAX = 10;
-export const CARD_MIN = 3;
-export const COVER_MAX = 20;
-export const TITLE_MAX = 30;
-export const BODY_MAX = 110;
-
-/* ------------------------------------------------------------------ */
-/* 카드뉴스                                                             */
-/* ------------------------------------------------------------------ */
-
-export type CardType = "info" | "steps" | "compare" | "story" | "checklist";
-export type SlideRole = "cover" | "hook2" | "point" | "summary" | "cta";
-
-export interface CardTypeInfo {
-  id: CardType;
-  name: string;
-  desc: string;
-  /** 가운데 장을 어떻게 채우는지 (AI 지시) */
-  middle: string;
-  example: string;
-}
-
-export const CARD_TYPES: CardTypeInfo[] = [
-  { id: "info", name: "정보 정리형", desc: "알아 두면 좋은 것을 한 장에 하나씩", middle: "한 장에 팁·정보 하나. 제목은 그 팁의 결론, 본문은 이유나 방법 한두 문장.", example: "시험 기간에 쓰기 좋은 기능 5가지" },
-  { id: "steps", name: "따라 하기형", desc: "순서대로 따라 하게 1 → 2 → 3", middle: "단계마다 한 장. 제목은 이 단계에서 할 일(번호는 그림에 STEP 1처럼 자동으로 붙으니 쓰지 마세요), 본문은 어떻게 하는지.", example: "처음 써 보는 사람을 위한 설정 순서" },
-  { id: "compare", name: "비교형", desc: "전과 후, A와 B를 나란히", middle: "비교 기준마다 한 장. 제목은 기준, 본문은 '전: … / 후: …' 또는 'A: … / B: …'.", example: "쓰기 전 vs 쓴 후, 내 하루가 달라진 점" },
-  { id: "story", name: "스토리형", desc: "내 경험을 장면처럼 이어서", middle: "시간 순서로 장면마다 한 장. 내 경험만으로, 감정과 바뀐 점이 드러나게.", example: "첫 서포터즈 미션을 하며 생긴 일" },
-  { id: "checklist", name: "체크리스트형", desc: "저장해 두고 꺼내 보는 목록", middle: "묶음마다 한 장. 본문은 '✓ 항목' 2~3줄.", example: "여행 전 챙길 것 체크리스트" },
-];
-
-export interface CardSlide {
-  role: SlideRole;
-  title: string;
-  body: string;
-  /** 배경으로 쓸 내 사진 번호 (0부터). 없으면 색 배경 */
-  photo?: number;
-}
-
-export interface CardTheme {
-  id: string;
-  name: string;
-  bg: string;
-  ink: string;
-  accent: string;
-  /** 본문 장 배경 (표지와 다르게) */
-  bg2: string;
-}
-
-export const CARD_THEMES: CardTheme[] = [
-  { id: "paper", name: "종이", bg: "#FFF8E7", bg2: "#FFFDF7", ink: "#1C2140", accent: "#FF6B4A" },
-  { id: "navy", name: "네이비", bg: "#1C2140", bg2: "#F4F5FA", ink: "#1C2140", accent: "#FFE066" },
-  { id: "mint", name: "민트", bg: "#D9F5EA", bg2: "#F3FBF8", ink: "#123C33", accent: "#0E9F6E" },
-  { id: "pink", name: "핑크", bg: "#FFE3EC", bg2: "#FFF5F8", ink: "#3B1830", accent: "#E8457C" },
-  { id: "mono", name: "흑백", bg: "#111111", bg2: "#FFFFFF", ink: "#111111", accent: "#111111" },
-];
-
-export interface CardDeck {
-  type: CardType;
-  themeId: string;
-  slides: CardSlide[];
-  caption: string;
-}
-
-export const themeOf = (id: string) => CARD_THEMES.find((t) => t.id === id) ?? CARD_THEMES[0]!;
+/** 가운데 장을 어떻게 채우는지 (AI 지시, 서버에만) */
+const CARD_MIDDLE: Record<CardType, string> = {
+  info: "한 장에 팁·정보 하나. 제목은 그 팁의 결론, 본문은 이유나 방법 한두 문장.",
+  steps: "단계마다 한 장. 제목은 이 단계에서 할 일(번호는 그림에 STEP 1처럼 자동으로 붙으니 쓰지 마세요), 본문은 어떻게 하는지.",
+  compare: "비교 기준마다 한 장. 제목은 기준, 본문은 '전: … / 후: …' 또는 'A: … / B: …'.",
+  story: "시간 순서로 장면마다 한 장. 내 경험만으로, 감정과 바뀐 점이 드러나게.",
+  checklist: "묶음마다 한 장. 본문은 '✓ 항목' 2~3줄.",
+};
 
 const clip = (v: unknown, max: number) => (typeof v === "string" ? v.trim().replace(/[ \t]+/g, " ").slice(0, max) : "");
-const ROLES: SlideRole[] = ["cover", "hook2", "point", "summary", "cta"];
-
-/** 장 수에 맞춰 역할 순서를 정한다: 표지 → 2번째 훅 → 가운데 → 요약 → 행동 */
-export function slideRoles(n: number): SlideRole[] {
-  const k = Math.max(CARD_MIN, Math.min(CAROUSEL_MAX, Math.round(n)));
-  if (k === 3) return ["cover", "point", "summary"];
-  if (k === 4) return ["cover", "hook2", "point", "summary"];
-  return ["cover", "hook2", ...Array<SlideRole>(k - 4).fill("point"), "summary", "cta"];
-}
-
-/** 만들기 전에 고칠 점 (자동 점검) */
-export function cardChecks(deck: CardDeck): string[] {
-  const out: string[] = [];
-  const s = deck.slides;
-  if (s.length > CAROUSEL_MAX) out.push(`자동 게시는 ${CAROUSEL_MAX}장까지예요. ${s.length - CAROUSEL_MAX}장을 줄여 주세요.`);
-  if (s.length < CARD_MIN) out.push(`카드뉴스는 ${CARD_MIN}장 이상이 좋아요.`);
-  const cover = s[0];
-  if (cover && [...cover.title].length > COVER_MAX) out.push(`첫 장 문구가 ${[...cover.title].length}자예요. 피드에서 한눈에 읽히게 ${COVER_MAX}자 안으로 줄여 보세요.`);
-  s.forEach((x, i) => {
-    if (i > 0 && !x.title.trim()) out.push(`${i + 1}번째 장의 제목이 비었어요.`);
-    if ([...x.body].length > BODY_MAX) out.push(`${i + 1}번째 장 본문이 길어요 (${[...x.body].length}자). 한 장에는 메시지 하나만.`);
-  });
-  if (s.length >= 4 && !s.some((x) => x.role === "summary")) out.push("마지막 쪽에 요약 장이 있으면 저장이 늘어요.");
-  return out;
-}
+const ROLES = ["cover", "hook2", "point", "summary", "cta"] as const;
 
 export function fallbackDeck(brief: ContentBrief, type: CardType, n: number, notes: string, themeId = "paper"): CardDeck {
   const roles = slideRoles(n);
@@ -168,7 +90,7 @@ export function buildCardPrompt(brief: ContentBrief, r: CardRequest): { system: 
     `slides는 정확히 ${roles.length}장. 각 장의 역할 순서: ${roles.join(", ")}.`,
     `- cover: title만 (${COVER_MAX}자 이내). 피드에서 스쳐도 읽히는 한 문장. 답을 주지 말고 넘기고 싶게. body는 빈 문자열이거나 15자 이내 부제.`,
     "- hook2: 첫 장을 넘기지 않은 사람에게도 다시 보이는 장. 공감·문제 제기로 시작하는 짧은 제목 + 한 줄.",
-    `- point: ${t.middle} title ${TITLE_MAX}자 이내, body ${BODY_MAX}자 이내. 한 장에 메시지 하나. 다음 장이 궁금하게 끝내도 좋음.`,
+    `- point: ${CARD_MIDDLE[t.id]} title ${TITLE_MAX}자 이내, body ${BODY_MAX}자 이내. 한 장에 메시지 하나. 다음 장이 궁금하게 끝내도 좋음.`,
     "- summary: 앞 내용을 '✓ ' 줄 3개 이내로 요약 (저장할 이유).",
     "- cta: 저장·공유·팔로우 중 하나를 부탁하는 짧은 말.",
     "- photo: 사진을 배경으로 쓰기 좋은 장이면 사진 번호(0부터), 아니면 -1. 같은 사진을 여러 번 쓰지 마세요. 사진이 없으면 전부 -1.",
@@ -260,46 +182,6 @@ export async function cardDeckAI(llm: LLMClient, brief: ContentBrief, r: CardReq
  * - 캡션은 "더 보기" 전 약 125자(영문 기준)만 보인다 → 첫 줄에 핵심, 자세한 설명은 아래.
  * → 사진 위 문구는 짧게(16자 안팎, 이미지의 10~25%), 위·아래 가장자리에. 설명은 캡션으로.
  */
-
-export type PostMode = "photo" | "card";
-export type OverlayPos = "top" | "bottom" | "center";
-
-export const POST_MODES: { id: PostMode; name: string; desc: string }[] = [
-  { id: "photo", name: "사진 + 문구", desc: "인상적인 사진 한 장 위에 짧은 문구. 설명은 캡션에" },
-  { id: "card", name: "카드 한 장", desc: "글씨 중심 카드 한 장. 설명은 캡션에" },
-];
-
-/** 사진 위 문구 최대 글자 수 (이미지의 10~25%를 넘지 않게) */
-export const HEADLINE_MAX = 16;
-export const SUB_MAX = 24;
-/** 카드 한 장 본문 */
-export const SINGLE_BODY_MAX = 80;
-
-export interface PostPlan {
-  mode: PostMode;
-  /** 후보 사진 중 고른 번호 (사진 모드) */
-  pick: number;
-  headline: string;
-  sub: string;
-  /** 카드 한 장 본문 */
-  body: string;
-  position: OverlayPos;
-  caption: string;
-  /** 왜 이 사진인지 한 줄 */
-  why: string;
-}
-
-export function postChecks(p: Pick<PostPlan, "mode" | "headline" | "sub" | "body" | "caption">): string[] {
-  const out: string[] = [];
-  const h = [...p.headline].length;
-  if (p.mode === "photo" && h > HEADLINE_MAX) out.push(`사진 위 문구가 ${h}자예요. 글자가 사진을 많이 가리면 반응이 떨어져요 (${HEADLINE_MAX}자 안 추천).`);
-  if (p.mode === "photo" && [...p.sub].length > SUB_MAX) out.push(`작은 문구는 ${SUB_MAX}자 안이 좋아요.`);
-  if (p.mode === "card" && [...p.body].length > SINGLE_BODY_MAX) out.push(`카드 본문이 길어요. 자세한 설명은 캡션으로 옮겨 보세요 (${SINGLE_BODY_MAX}자 안).`);
-  const first = p.caption.split("\n")[0] ?? "";
-  if ([...first].length > 40) out.push("캡션 첫 줄이 길어요. '더 보기' 전에 보이는 첫 줄에 핵심만 넣어 보세요.");
-  if (p.caption.split("\n").filter((l) => l.trim()).length < 3) out.push("캡션에 자세한 설명(2~5줄)을 더하면 댓글이 늘어요.");
-  return out;
-}
 
 const POST_SCHEMA = {
   type: "object",

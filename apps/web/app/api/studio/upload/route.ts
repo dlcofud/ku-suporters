@@ -1,3 +1,4 @@
+import { limitResponse, LIMITS } from "@/lib/ratelimit";
 import { files } from "@/lib/repo";
 import { feedCtx, feedKey, FEED_KINDS, type FeedKind } from "@/lib/feed";
 import { imgPath } from "@/lib/publicUrl";
@@ -10,6 +11,8 @@ export async function POST(req: Request) {
   if (!fd) return Response.json({ error: "파일을 받지 못했어요" }, { status: 400 });
   const ctx = await feedCtx(String(fd.get("planItemId") ?? ""));
   if (ctx instanceof Response) return ctx;
+  const limited = limitResponse(`up:${ctx.user.id}`, LIMITS.uploadPerUserMin, 60_000);
+  if (limited) return limited;
   const kind = String(fd.get("kind") ?? "") as FeedKind;
   const index = Math.max(0, Math.min(30, Number(fd.get("index")) || 0));
   const f = fd.get("file");
