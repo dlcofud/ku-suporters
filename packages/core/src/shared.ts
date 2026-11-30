@@ -1,11 +1,12 @@
 /** 여러 모듈이 함께 쓰는 기본 타입과 날짜 도우미. */
 
-export type ContentFormat = "reels" | "cardnews" | "post" | "check";
+export type ContentFormat = "reels" | "cardnews" | "post" | "blog" | "check";
 
 export const FORMAT_LABEL: Record<ContentFormat, string> = {
   reels: "릴스",
   cardnews: "카드뉴스",
   post: "게시물",
+  blog: "블로그",
   check: "점검",
 };
 

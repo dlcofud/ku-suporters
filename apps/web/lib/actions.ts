@@ -25,6 +25,7 @@ import { readImagesText, imageType, type OcrImage } from "./ocr";
 import { manualMedia } from "./media";
 import { getLLM, llmStatus } from "./llm";
 import { publisherFor } from "./publisher";
+import { publicBase, fixDemoUrls, imgPath } from "./publicUrl";
 import { ffmpegPath, captionFont } from "./ffmpeg";
 import { withCredits, briefFor } from "./aiwork";
 import { requireCurator } from "./reels";
@@ -129,9 +130,11 @@ export async function nicknameAction(formData: FormData) {
 
 /* ---------------- 공고 분석 ---------------- */
 
-function safePlan(deadline: string, name: string) {
+function safePlan(deadline: string, name: string, a?: { activities?: string[]; preferred?: string[]; signalKeywords?: string[] }) {
   try {
-    return planner.planSchedule({ today: todayISO(), deadline, newAccount: true, activityName: name });
+    // 공고에 블로그 미션이 있으면 블로그를 일정에 섞는다
+    const mix = a ? planner.mixForNotice([...(a.activities ?? []), ...(a.preferred ?? []), ...(a.signalKeywords ?? [])].join(" ")) : undefined;
+    return planner.planSchedule({ today: todayISO(), deadline, newAccount: true, activityName: name, mix });
   } catch {
     return undefined;
   }
@@ -222,7 +225,7 @@ export async function analyzeNoticeAction(formData: FormData) {
       guides: notice.toActionGuides(r.analysis),
       createdAt: new Date().toISOString(),
     };
-    if (r.analysis.deadline) act.plan = safePlan(r.analysis.deadline, name);
+    if (r.analysis.deadline) act.plan = safePlan(r.analysis.deadline, name, r.analysis);
     // 지원서 양식 파일을 같이 올렸으면 문항을 읽어 지원서에 합친다 (파일은 저장하지 않는다)
     if (form) {
       act.application = apply.startApplication({ activityName: name, notice: r.analysis });
@@ -265,7 +268,7 @@ export async function setDeadlineAction(formData: FormData) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(deadline)) redirect("/calendar");
   act.analysis.deadline = deadline;
   const old = act.plan;
-  act.plan = safePlan(deadline, act.name);
+  act.plan = safePlan(deadline, act.name, act.analysis);
   // 다시 계산해도 같은 날·같은 포맷 콘텐츠의 AI 주제·내 아이디어·캡션은 그대로 둔다
   if (old && act.plan) {
     for (const it of act.plan.items) {
@@ -452,12 +455,13 @@ export async function applySuggestionAction(formData: FormData) {
   const user = await requireUser();
   const act = await activityOrRedirect(user.id);
   const itemId = String(formData.get("itemId") || "");
-  const to = String(formData.get("to") || "") as "reels" | "cardnews" | "post";
-  if (act.plan && itemId && to) {
+  const to = String(formData.get("to") || "") as "reels" | "cardnews" | "post" | "blog";
+  if (act.plan && itemId && ["reels", "cardnews", "post", "blog"].includes(to)) {
     act.plan = planner.changeFormat(act.plan, itemId, to);
     await repo.saveActivity(act);
   }
   revalidatePath("/", "layout");
+  if (formData.get("back") === "studio") redirect(`/studio?item=${encodeURIComponent(itemId)}`);
   redirect(itemId ? `/calendar?day=${act.plan?.items.find((i) => i.id === itemId)?.date ?? ""}` : "/calendar");
 }
 
@@ -628,8 +632,7 @@ export async function scheduleAction(formData: FormData) {
   const r = await repo.getRender(renderId);
   if (!r || r.userId !== user.id) redirect("/studio");
   // 인스타 서버가 가져갈 공개 https 주소: /api/media 가 저장소 파일을 넘겨준다
-  const base = process.env.PUBLIC_BASE_URL || "";
-  const mediaUrl = base.startsWith("https://") ? `${base}/api/media/${r.id}` : `https://demo.supportlab.local/api/media/${r.id}`;
+  const mediaUrl = `${await publicBase()}/api/media/${r.id}`;
   const local = String(formData.get("publishAt") || "");
   const publishAt = new Date(`${local}:00+09:00`).toISOString();
   let post: publish.ScheduledPost | undefined;
@@ -647,6 +650,38 @@ export async function scheduleAction(formData: FormData) {
   redirect(`/studio?item=${r.planItemId}`);
 }
 
+/** 카드뉴스·사진 게시물 예약: 만든 이미지(또는 고른 사진)를 순서대로 캐러셀로, 한 장이면 이미지로 */
+export async function scheduleFeedAction(formData: FormData) {
+  const user = await requireUser();
+  const act = await activityOrRedirect(user.id);
+  const planItemId = String(formData.get("planItemId") || "");
+  const item = act.plan?.items.find((i) => i.id === planItemId);
+  if (!item) redirect("/studio");
+  const keys = (item.format === "cardnews" ? item.card?.imageKeys : item.photo?.photoKeys) ?? [];
+  const back = (q: string) => redirect(`/studio?item=${encodeURIComponent(planItemId)}&${q}#posts`);
+  if (!keys.length) back(`error=${encodeURIComponent(item.format === "cardnews" ? "카드 이미지를 먼저 만들어 주세요" : "사진을 먼저 올려 주세요")}`);
+  const base = await publicBase();
+  const urls = keys.slice(0, publish.CAROUSEL_LIMIT).map((k) => `${base}${imgPath(k)}`);
+  const caption = String(formData.get("caption") || "");
+  const local = String(formData.get("publishAt") || "");
+  const publishAt = new Date(`${local}:00+09:00`).toISOString();
+  let post: publish.ScheduledPost | undefined;
+  let error: string | undefined;
+  try {
+    post = publish.schedulePost(
+      { id: newId("post"), userId: user.id, igUserId: user.ig?.userId ?? "demo", planItemId, mediaType: urls.length > 1 ? "CAROUSEL" : "IMAGE", mediaUrl: urls[0]!, ...(urls.length > 1 ? { mediaUrls: urls } : {}), caption, publishAt },
+      new Date(),
+    );
+  } catch (e) {
+    error = (e as Error).message;
+  }
+  if (error || !post) back(`error=${encodeURIComponent(error ?? "예약 실패")}`);
+  await repo.savePosts([post!]);
+  item.caption = caption || item.caption;
+  await repo.saveActivity(act);
+  back("scheduled=1");
+}
+
 export async function cancelPostAction(formData: FormData) {
   const user = await requireUser();
   const id = String(formData.get("postId") || "");
@@ -659,7 +694,8 @@ export async function cancelPostAction(formData: FormData) {
 export async function runTickNowAction(formData: FormData) {
   const user = await requireUser();
   const planItemId = String(formData.get("planItemId") || "");
-  const before = (await repo.listPosts(user.id)).filter((p) => !["published", "failed", "canceled"].includes(p.status));
+  const base = await publicBase();
+  const before = (await repo.listPosts(user.id)).filter((p) => !["published", "failed", "canceled"].includes(p.status)).map((p) => fixDemoUrls(p, base));
   let mine = before;
   const { client, tokenFor, demo } = publisherFor(user);
   if (demo) {

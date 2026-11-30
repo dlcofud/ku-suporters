@@ -127,6 +127,7 @@ export default async function ActivityCalendar({ searchParams }: { searchParams:
               <span><i className="dot k-reels" />릴스</span>
               <span><i className="dot k-cardnews" />카드뉴스</span>
               <span><i className="dot k-post" />게시물</span>
+              <span><i className="dot k-blog" />블로그</span>
               <span><i className="dot k-check" />점검</span>
             </div>
           </div>
