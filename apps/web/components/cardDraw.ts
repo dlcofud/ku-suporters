@@ -208,3 +208,121 @@ function withAlpha(hex: string, a: number) {
   const n = parseInt(hex.replace("#", ""), 16);
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
 }
+
+/* ---------------- 게시물 한 장 ---------------- */
+
+/** 사진 + 짧은 문구: 문구는 위·아래 가장자리에 작게 (이미지의 10~25%) — 가운데 큰 문구는 반응을 떨어뜨린다는 연구를 따름 */
+export function drawPhotoPost(
+  ctx: CanvasRenderingContext2D,
+  photo: HTMLImageElement | undefined,
+  o: { headline: string; sub: string; position: content.OverlayPos; accent: string; handle?: string },
+) {
+  const W = 1080;
+  const H = 1350;
+  const P = 80;
+  ctx.save();
+  ctx.fillStyle = "#222";
+  ctx.fillRect(0, 0, W, H);
+  if (photo) drawCover(ctx, photo, 0, 0, W, H);
+  const head = fitLines(ctx, o.headline || " ", W - P * 2, 2, (px) => `400 ${px}px ${DISPLAY}`, 92, 60);
+  const hlh = head.px * 1.18;
+  ctx.font = `700 38px ${SANS}`;
+  const subLines = o.sub ? wrap(ctx, o.sub, W - P * 2).slice(0, 2) : [];
+  const blockH = hlh * head.lines.length + (subLines.length ? 20 + 50 * subLines.length : 0);
+  let y: number;
+  if (o.position === "center") {
+    // 가운데: 반투명 상자 위에
+    const boxH = blockH + 80;
+    const top = (H - boxH) / 2;
+    ctx.fillStyle = "rgba(0,0,0,0.45)";
+    ctx.fillRect(P / 2, top, W - P, boxH);
+    y = top + 40 + hlh * 0.82;
+  } else {
+    const band = Math.max(blockH + P * 2.2, H * 0.3);
+    const g = o.position === "top" ? ctx.createLinearGradient(0, 0, 0, band) : ctx.createLinearGradient(0, H, 0, H - band);
+    g.addColorStop(0, "rgba(0,0,0,0.62)");
+    g.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = g;
+    if (o.position === "top") ctx.fillRect(0, 0, W, band);
+    else ctx.fillRect(0, H - band, W, band);
+    y = o.position === "top" ? P + hlh * 0.82 : H - P - blockH + hlh * 0.82 - 10;
+  }
+  // 강조 막대
+  ctx.fillStyle = o.accent;
+  ctx.fillRect(P, y - hlh * 0.82 - 22, 90, 10);
+  ctx.font = `400 ${head.px}px ${DISPLAY}`;
+  ctx.fillStyle = "#fff";
+  ctx.shadowColor = "rgba(0,0,0,.35)";
+  ctx.shadowBlur = 12;
+  for (const l of head.lines) {
+    ctx.fillText(l, P, y);
+    y += hlh;
+  }
+  if (subLines.length) {
+    y += 20 - hlh + 50;
+    ctx.font = `700 38px ${SANS}`;
+    ctx.fillStyle = "rgba(255,255,255,.92)";
+    for (const l of subLines) {
+      ctx.fillText(l, P, y);
+      y += 50;
+    }
+  }
+  if (o.handle) {
+    ctx.shadowBlur = 8;
+    ctx.font = `800 28px ${SANS}`;
+    ctx.fillStyle = "rgba(255,255,255,.85)";
+    ctx.textAlign = "right";
+    ctx.fillText(o.handle, W - P, o.position === "top" ? H - P / 2 : P);
+  }
+  ctx.restore();
+}
+
+/** 카드 한 장: 제목 + 핵심 1~3줄 (넘기기 표시 없음) */
+export function drawSingleCard(ctx: CanvasRenderingContext2D, o: { headline: string; body: string; theme: content.CardTheme; photo?: HTMLImageElement; handle?: string }) {
+  const W = 1080;
+  const H = 1350;
+  const P = 100;
+  const t = o.theme;
+  ctx.save();
+  ctx.fillStyle = t.bg;
+  ctx.fillRect(0, 0, W, H);
+  let ink = isDark(t.bg) ? "#fff" : t.ink;
+  let sub = isDark(t.bg) ? "rgba(255,255,255,.82)" : withAlpha(t.ink, 0.75);
+  if (o.photo) {
+    drawCover(ctx, o.photo, 0, 0, W, H);
+    ctx.fillStyle = "rgba(0,0,0,.5)";
+    ctx.fillRect(0, 0, W, H);
+    ink = "#fff";
+    sub = "rgba(255,255,255,.9)";
+  }
+  const accent = t.accent === "#111111" && (o.photo || isDark(t.bg)) ? "#fff" : t.accent;
+  const head = fitLines(ctx, o.headline || " ", W - P * 2, 3, (px) => `400 ${px}px ${DISPLAY}`, 110, 64);
+  const hlh = head.px * 1.2;
+  const body = o.body ? fitLines(ctx, o.body, W - P * 2, 5, (px) => `500 ${px}px ${SANS}`, 48, 36) : { px: 40, lines: [] as string[] };
+  const blh = body.px * 1.55;
+  const blockH = hlh * head.lines.length + (body.lines.length ? 50 + blh * body.lines.length : 0);
+  let y = (H - blockH) / 2 + hlh * 0.82;
+  ctx.fillStyle = accent;
+  ctx.fillRect(P, y - hlh * 0.82 - 30, 120, 14);
+  ctx.font = `400 ${head.px}px ${DISPLAY}`;
+  ctx.fillStyle = ink;
+  for (const l of head.lines) {
+    ctx.fillText(l, P, y);
+    y += hlh;
+  }
+  if (body.lines.length) {
+    y += 50 - hlh + blh * 0.9;
+    ctx.font = `500 ${body.px}px ${SANS}`;
+    ctx.fillStyle = sub;
+    for (const l of body.lines) {
+      ctx.fillText(l, P, y);
+      y += blh;
+    }
+  }
+  if (o.handle) {
+    ctx.font = `800 30px ${SANS}`;
+    ctx.fillStyle = sub;
+    ctx.fillText(o.handle, P, H - P + 20);
+  }
+  ctx.restore();
+}

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { MockLLM, type LLMRequest } from "../src/llm/index.js";
 import {
   slideRoles, cardChecks, cardDeckAI, fallbackDeck, normalizeDeck, CAROUSEL_MAX, COVER_MAX,
-  photoPostAI, normalizePhotoPlan,
+  postAI, normalizePost, postChecks, HEADLINE_MAX,
   blogAI, blogChecks, blogToText, fallbackBlog, defaultAdLine, BLOG_DEFAULT,
   type ContentBrief, type CardRequest, type BlogMission,
 } from "../src/content/index.js";
@@ -55,20 +55,35 @@ describe("카드뉴스", () => {
   });
 });
 
-describe("사진 게시물", () => {
+describe("게시물 (한 장)", () => {
   const img = { mediaType: "image/jpeg" as const, data: "AA==" };
-  it("순서에 빠진 번호를 채우고 중복을 없앤다", () => {
-    const p = normalizePhotoPlan({ order: [2, 2, 0, 9], notes: ["a"], caption: "첫 줄", question: "" }, 3)!;
-    expect(p.order).toEqual([2, 0, 1]);
+  const post = { ...brief, format: "post" as const };
+  it("사진 모드: 고른 사진 번호·위치를 정리하고, 카드 모드는 가운데", () => {
+    const p = normalizePost({ pick: 9, headline: "시험 끝!", sub: "", body: "x", position: "left", caption: "c", why: "", question: "" }, "photo", 3)!;
+    expect(p.pick).toBe(0);
+    expect(p.position).toBe("bottom");
+    expect(p.body).toBe("");
+    expect(normalizePost({ pick: 0, headline: "h", sub: "s", body: "본문", position: "top", caption: "c", why: "", question: "" }, "card", 0)!.position).toBe("center");
   });
-  it("경험 없이 캡션을 지어내지 않는다 (AI가 숫자를 넣으면 기본 캡션)", async () => {
-    const llm = new MockLLM(() => JSON.stringify({ order: [1, 0], notes: [], caption: "3시간 동안 전시를 봤어요 #서포터즈", question: "" }), "local");
-    const r = await photoPostAI(llm, { ...brief, format: "post" }, "dump", "전시 보러 감", ["서포터즈"], [img, img]);
-    expect(r.source).toBe("rules");
-    const ok = await photoPostAI(new MockLLM(() => JSON.stringify({ order: [1, 0], notes: ["첫 장"], caption: "전시 보러 갔어요", question: "" }), "local"), { ...brief, format: "post" }, "dump", "전시 보러 감", ["서포터즈"], [img, img]);
+  it("문구가 사진을 많이 가리면·캡션 첫 줄이 길면 알려 준다", () => {
+    const c = postChecks({ mode: "photo", headline: "가".repeat(HEADLINE_MAX + 3), sub: "", body: "", caption: "가".repeat(50) });
+    expect(c.some((x) => x.includes("가리면"))).toBe(true);
+    expect(c.some((x) => x.includes("첫 줄"))).toBe(true);
+  });
+  it("지어낸 숫자는 막고, 해시태그는 붙인다", async () => {
+    const bad = await postAI(new MockLLM(() => JSON.stringify({ pick: 1, why: "", headline: "3시간 전시", sub: "", body: "", position: "top", caption: "전시", question: "" }), "local"), post, "photo", "전시 보러 감", ["서포터즈"], [img, img]);
+    expect(bad.source).toBe("rules");
+    let seen: LLMRequest | undefined;
+    const ok = await postAI(new MockLLM((r) => ((seen = r), JSON.stringify({ pick: 1, why: "색이 선명", headline: "시험 끝, 전시", sub: "", body: "", position: "top", caption: "시험 끝나고 전시\n\n친구랑 갔어요\n좋았어요", question: "" })), "local"), post, "photo", "전시 보러 감", ["서포터즈"], [img, img]);
     expect(ok.source).toBe("ai");
-    expect(ok.value.order).toEqual([1, 0]);
+    expect(ok.value.pick).toBe(1);
     expect(ok.value.caption).toContain("#서포터즈");
+    expect(seen!.system).toContain("가리");
+  });
+  it("사진 없이 사진 모드면 기본 문구", async () => {
+    const r = await postAI(new MockLLM(() => "{}", "local"), post, "photo", "", [], []);
+    expect(r.source).toBe("rules");
+    expect(r.value.question).not.toBe("");
   });
 });
 

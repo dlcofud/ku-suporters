@@ -650,16 +650,17 @@ export async function scheduleAction(formData: FormData) {
   redirect(`/studio?item=${r.planItemId}`);
 }
 
-/** 카드뉴스·사진 게시물 예약: 만든 이미지(또는 고른 사진)를 순서대로 캐러셀로, 한 장이면 이미지로 */
+/** 카드뉴스·게시물 예약: 카드뉴스는 만든 장들을 순서대로 캐러셀로, 게시물은 만든 한 장을 이미지로 */
 export async function scheduleFeedAction(formData: FormData) {
   const user = await requireUser();
   const act = await activityOrRedirect(user.id);
   const planItemId = String(formData.get("planItemId") || "");
   const item = act.plan?.items.find((i) => i.id === planItemId);
   if (!item) redirect("/studio");
-  const keys = (item.format === "cardnews" ? item.card?.imageKeys : item.photo?.photoKeys) ?? [];
+  // 카드뉴스는 만든 장 이미지들, 게시물은 문구까지 얹어 만든 한 장
+  const keys = (item.format === "cardnews" ? item.card?.imageKeys : item.photo?.imageKey ? [item.photo.imageKey] : []) ?? [];
   const back = (q: string) => redirect(`/studio?item=${encodeURIComponent(planItemId)}&${q}#posts`);
-  if (!keys.length) back(`error=${encodeURIComponent(item.format === "cardnews" ? "카드 이미지를 먼저 만들어 주세요" : "사진을 먼저 올려 주세요")}`);
+  if (!keys.length) back(`error=${encodeURIComponent(item.format === "cardnews" ? "카드 이미지를 먼저 만들어 주세요" : "게시 이미지를 먼저 만들어 주세요")}`);
   const base = await publicBase();
   const urls = keys.slice(0, publish.CAROUSEL_LIMIT).map((k) => `${base}${imgPath(k)}`);
   const caption = String(formData.get("caption") || "");
