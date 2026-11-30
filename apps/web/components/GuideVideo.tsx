@@ -17,6 +17,10 @@ export interface GuideScene {
   onScreenText: string;
   how?: string;
   line?: string;
+  angle?: "eye" | "top" | "low" | "side";
+  move?: "still" | "push_in" | "pull_out" | "pan_left" | "pan_right" | "tilt_up" | "tilt_down" | "follow";
+  /** 화면에 쓸 한글 이름 ("위에서 내려다보기 · 천천히 다가가기") */
+  camLabel?: string;
 }
 
 const W = 540;
@@ -202,8 +206,85 @@ function drawShot(ctx: CanvasRenderingContext2D, shot: GuideScene["shot"], t: nu
   }
 }
 
+/** 카메라 움직임: 그림 전체를 움직여 '이렇게 움직이며 찍어요'를 보여 준다 */
+function camTransform(ctx: CanvasRenderingContext2D, sc: GuideScene, t: number) {
+  const k = ease(t);
+  const cx = W / 2;
+  const cy = 470;
+  ctx.translate(cx, cy);
+  const m = sc.move ?? "still";
+  if (m === "push_in") ctx.scale(1 + 0.25 * k, 1 + 0.25 * k);
+  if (m === "pull_out") ctx.scale(1.25 - 0.25 * k, 1.25 - 0.25 * k);
+  if (m === "pan_left") ctx.translate(70 - 140 * k, 0);
+  if (m === "pan_right") ctx.translate(-70 + 140 * k, 0);
+  if (m === "tilt_up") ctx.translate(0, -60 + 120 * k);
+  if (m === "tilt_down") ctx.translate(0, 60 - 120 * k);
+  if (m === "follow") ctx.translate(Math.sin(t * Math.PI * 2) * 40, 0);
+  // 높이: 위에서는 납작하게(내려다본 모양), 아래에서는 위가 좁게, 옆에서는 비스듬히
+  if (sc.angle === "top" && sc.shot !== "pov_hands" && sc.shot !== "screen") ctx.scale(1, 0.75);
+  if (sc.angle === "low") ctx.transform(1, 0, 0, 1.08, 0, 0), ctx.transform(1, 0, -0.05, 1, 0, 0);
+  if (sc.angle === "side") ctx.transform(1, 0.12, 0, 1, 0, 0);
+  ctx.translate(-cx, -cy);
+}
+
+/** 오른쪽 아래 작은 그림: 카메라가 피사체의 어디에 있는지 + 움직임 화살표 */
+function camInset(ctx: CanvasRenderingContext2D, sc: GuideScene, t: number) {
+  const x0 = 384;
+  const y0 = 560;
+  const w = 132;
+  const h = 120;
+  ctx.fillStyle = "rgba(255,255,255,0.95)";
+  roundRect(ctx, x0, y0, w, h, 14);
+  ctx.fill();
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  const sx = x0 + w / 2;
+  const sy = y0 + h / 2 + 8;
+  // 피사체
+  ctx.fillStyle = "#f7d64a";
+  ctx.beginPath();
+  ctx.arc(sx, sy, 16, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  // 카메라 위치
+  const pos = sc.angle === "top" ? [sx, y0 + 18] : sc.angle === "low" ? [sx - 34, y0 + h - 14] : sc.angle === "side" ? [x0 + w - 20, sy] : [x0 + 22, sy];
+  const [px, py] = pos as [number, number];
+  ctx.fillStyle = INK;
+  roundRect(ctx, px - 12, py - 8, 24, 16, 4);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.setLineDash([4, 4]);
+  ctx.moveTo(px, py);
+  ctx.lineTo(sx, sy);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  // 움직임 화살표
+  const m = sc.move ?? "still";
+  if (m !== "still") {
+    const p = (t * 1.5) % 1;
+    ctx.strokeStyle = "#d6336c";
+    ctx.lineWidth = 4;
+    const ax = (dx: number, dy: number) => {
+      const bx = px + dx * 26 * p;
+      const by = py + dy * 26 * p;
+      ctx.beginPath();
+      ctx.moveTo(px, py);
+      ctx.lineTo(bx, by);
+      ctx.stroke();
+    };
+    const toS = [(sx - px) / Math.hypot(sx - px, sy - py), (sy - py) / Math.hypot(sx - px, sy - py)] as const;
+    if (m === "push_in") ax(toS[0], toS[1]);
+    if (m === "pull_out") ax(-toS[0], -toS[1]);
+    if (m === "pan_left") ax(-1, 0);
+    if (m === "pan_right" || m === "follow") ax(1, 0);
+    if (m === "tilt_up") ax(0, -1);
+    if (m === "tilt_down") ax(0, 1);
+  }
+}
+
 /** 한 장면의 한 순간을 그린다 */
-function drawFrame(ctx: CanvasRenderingContext2D, scenes: GuideScene[], i: number, t: number, sceneT: number) {
+export function drawFrame(ctx: CanvasRenderingContext2D, scenes: GuideScene[], i: number, t: number, sceneT: number) {
   const sc = scenes[i]!;
   ctx.clearRect(0, 0, W, H);
   ctx.fillStyle = BG[sc.shot];
@@ -237,7 +318,20 @@ function drawFrame(ctx: CanvasRenderingContext2D, scenes: GuideScene[], i: numbe
     ctx.textAlign = "left";
   }
 
-  drawShot(ctx, sc.shot, t);
+  ctx.save();
+  camTransform(ctx, sc, t);
+  drawShot(ctx, sc.shot, sc.move === "push_in" && sc.shot === "close_up" ? Math.min(1, t * 0.6) : t);
+  ctx.restore();
+  camInset(ctx, sc, t);
+  if (sc.camLabel) {
+    ctx.font = `800 22px ${FONT}`;
+    const tw = Math.min(340, ctx.measureText(`📷 ${sc.camLabel}`).width + 24);
+    ctx.fillStyle = INK;
+    roundRect(ctx, 24, 640, tw, 40, 20);
+    ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.fillText(wrap(ctx, `📷 ${sc.camLabel}`, 316, 1)[0] ?? "", 36, 648);
+  }
 
   // 아래: 찍을 것 · 찍는 법 · 대사
   ctx.fillStyle = "rgba(255,255,255,0.92)";
@@ -251,7 +345,7 @@ function drawFrame(ctx: CanvasRenderingContext2D, scenes: GuideScene[], i: numbe
   const what = wrap(ctx, sc.what, W - 96, 2);
   what.forEach((l, k) => ctx.fillText(l, 48, 720 + k * 40));
   ctx.font = `500 24px ${FONT}`;
-  const extra = [sc.how ? `📷 ${sc.how}` : "", sc.line ? `💬 “${sc.line}”` : ""].filter(Boolean).join("  ");
+  const extra = [sc.how ? `${sc.how}` : "", sc.line ? `💬 “${sc.line}”` : ""].filter(Boolean).join("  ");
   wrap(ctx, extra, W - 96, 2).forEach((l, k) => ctx.fillText(l, 48, 720 + what.length * 40 + 8 + k * 32));
 
   // 맨 아래: 전체 장면 진행 막대
@@ -273,7 +367,9 @@ function drawFrame(ctx: CanvasRenderingContext2D, scenes: GuideScene[], i: numbe
   });
 }
 
-export function GuideVideo({ scenes }: { scenes: GuideScene[] }) {
+export { W as GUIDE_W, H as GUIDE_H };
+
+export function GuideVideo({ scenes, children }: { scenes: GuideScene[]; children?: React.ReactNode }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const raf = useRef(0);
   const [playing, setPlaying] = useState<"all" | number | null>(null);
@@ -374,6 +470,7 @@ export function GuideVideo({ scenes }: { scenes: GuideScene[] }) {
             </button>
           )}
         </div>
+        {children}
         <div className="guidev-list" role="list">
           {scenes.map((s, k) => (
             <button

@@ -38,6 +38,63 @@ export interface Scene {
   props?: string;
   /** 빛·색감 (분위기 사진에서) */
   light?: string;
+  /** 카메라 높이 · 각도 (가이드 영상과 촬영 모드에 쓴다) */
+  angle?: CamAngle;
+  /** 카메라 움직임 */
+  move?: CamMove;
+}
+
+export type CamAngle = "eye" | "top" | "low" | "side";
+export type CamMove = "still" | "push_in" | "pull_out" | "pan_left" | "pan_right" | "tilt_up" | "tilt_down" | "follow";
+export const CAM_ANGLES: CamAngle[] = ["eye", "top", "low", "side"];
+export const CAM_MOVES: CamMove[] = ["still", "push_in", "pull_out", "pan_left", "pan_right", "tilt_up", "tilt_down", "follow"];
+export const ANGLE_LABEL: Record<CamAngle, string> = { eye: "눈높이", top: "위에서 내려다보기", low: "아래에서 올려다보기", side: "옆에서" };
+export const MOVE_LABEL: Record<CamMove, string> = {
+  still: "고정",
+  push_in: "천천히 다가가기",
+  pull_out: "천천히 물러나기",
+  pan_left: "왼쪽으로 훑기",
+  pan_right: "오른쪽으로 훑기",
+  tilt_up: "위로 올리기",
+  tilt_down: "아래로 내리기",
+  follow: "움직임 따라가기",
+};
+
+/**
+ * '찍는 법' 글에서 카메라 높이·움직임을 읽는다 (AI가 값을 안 줬을 때, 예전에 만든 가이드).
+ * 못 찾으면 구도에 맞는 기본값.
+ */
+export function camFromText(how: string | undefined, shot: ShotType): { angle: CamAngle; move: CamMove } {
+  const t = how ?? "";
+  const angle: CamAngle = /위에서|내려다|탑뷰|top ?view|부감|정수리/i.test(t)
+    ? "top"
+    : /아래에서|올려다|로우 ?앵글|밑에서/.test(t)
+      ? "low"
+      : /옆에서|측면|옆모습|사선/.test(t)
+        ? "side"
+        : shot === "pov_hands" || shot === "screen"
+          ? "top"
+          : "eye";
+  const move: CamMove = /다가|줌 ?인|가까이|당겨|들어가/.test(t)
+    ? "push_in"
+    : /물러|줌 ?아웃|멀어|뒤로 빠/.test(t)
+      ? "pull_out"
+      : /왼쪽으로|좌로/.test(t)
+        ? "pan_left"
+        : /오른쪽으로|우로|패닝|훑/.test(t)
+          ? "pan_right"
+          : /위로 (올|틸트)|틸트 ?업|아래에서 위로/.test(t)
+            ? "tilt_up"
+            : /아래로 (내|틸트)|틸트 ?다운|위에서 아래로/.test(t)
+              ? "tilt_down"
+              : /따라|팔로우|걸으며|이동하며/.test(t)
+                ? "follow"
+                : shot === "close_up"
+                  ? "push_in"
+                  : shot === "wide"
+                    ? "pan_right"
+                    : "still";
+  return { angle, move };
 }
 
 export interface ScenePlanInput {

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { requireUser, currentActivity } from "@/lib/session";
 import { repo } from "@/lib/repo";
 import { GuideVideo } from "@/components/GuideVideo";
+import { ShootMode } from "@/components/ShootMode";
 import { ClipUploader } from "@/components/ClipUploader";
 import { ShootForm } from "@/components/ShootForm";
 import { captionAction, saveCaptionAction, uploadClipsAction, renderAction, scheduleAction, runTickNowAction, cancelPostAction } from "@/lib/actions";
@@ -113,9 +114,28 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
         <form action={uploadClipsAction} className="card">
           <input type="hidden" name="planItemId" value={item.id} />
           <div className="row between"><h2>② 촬영 가이드 · 장면 {scenes.length}개 · {scenes.reduce((s2, x) => s2 + x.durationSec, 0)}초</h2><span className="small muted">장면마다 영상을 하나씩 찍어 올려 주세요. 조금 길게 찍으면 좋은 부분만 골라 써요. 가로·세로 모두 괜찮아요 (9:16으로 맞춰요).</span></div>
-          <GuideVideo
-            scenes={scenes.map((sc) => ({ index: sc.index, durationSec: sc.durationSec, shot: sc.shot, shotLabel: content.SHOT_LABEL[sc.shot], what: sc.what, onScreenText: sc.onScreenText, how: sc.how, line: sc.line }))}
-          />
+          {(() => {
+            const guide = scenes.map((sc) => {
+              const cam = sc.angle && sc.move ? { angle: sc.angle, move: sc.move } : content.camFromText(sc.how, sc.shot);
+              return {
+                index: sc.index,
+                durationSec: sc.durationSec,
+                shot: sc.shot,
+                shotLabel: content.SHOT_LABEL[sc.shot],
+                what: sc.what,
+                onScreenText: sc.onScreenText,
+                how: sc.how,
+                line: sc.line,
+                ...cam,
+                camLabel: `${content.ANGLE_LABEL[cam.angle]} · ${content.MOVE_LABEL[cam.move]}`,
+              };
+            });
+            return (
+              <GuideVideo scenes={guide}>
+                <ShootMode planItemId={item.id} scenes={guide} done={match.matches.filter((m) => m.clip).map((m) => m.scene.index)} />
+              </GuideVideo>
+            );
+          })()}
           <div className="shotlist">
             {match.matches.map((m) => (
               <article key={m.scene.index} className="shot">

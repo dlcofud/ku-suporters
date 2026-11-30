@@ -835,6 +835,20 @@ export async function signClipUploadAction(planItemId: string, sceneIndex: numbe
   return { storageKey, signedUrl };
 }
 
+/** 촬영 모드(로컬 개발, 저장소 직접 업로드가 없을 때): 찍은 장면 영상을 서버로 받아 저장한다 */
+export async function uploadClipDirectAction(fd: FormData) {
+  const user = await requireUser();
+  const planItemId = String(fd.get("planItemId") ?? "").replace(/[^\w-]/g, "");
+  const sceneIndex = Number(fd.get("sceneIndex"));
+  const f = fd.get("video");
+  if (!planItemId || !Number.isFinite(sceneIndex) || !(f instanceof File) || f.size === 0) throw new Error("영상을 받지 못했어요");
+  if (f.size > 200 * 1024 * 1024) throw new Error("영상이 너무 커요 (200MB까지)");
+  const ext = f.type.includes("mp4") ? "mp4" : "webm";
+  const storageKey = `clips/${user.id}/${planItemId}/${sceneIndex}_${newId("clip")}.${ext}`;
+  await files.put(storageKey, Buffer.from(await f.arrayBuffer()), f.type || "video/webm");
+  await registerClipAction(planItemId, sceneIndex, storageKey);
+}
+
 /** 참고 릴스 화면 녹화를 저장소로 바로 올릴 주소 (분석이 끝나면 지운다). 로컬 개발이면 null */
 export async function signRefUploadAction(planItemId: string, fileName: string) {
   const user = await requireUser();

@@ -13,8 +13,8 @@ import type { ShootAnalysis } from "../planner/index.js";
 import { extractJson } from "../llm/index.js";
 import type { ContentFormat } from "../shared.js";
 import type { NoticeAnalysis } from "../notice/index.js";
-import type { Scene, ScenePlanInput, ShotType } from "./index.js";
-import { planScenes, draftCaption } from "./index.js";
+import type { Scene, ScenePlanInput, ShotType, CamAngle, CamMove } from "./index.js";
+import { planScenes, draftCaption, camFromText, CAM_ANGLES, CAM_MOVES } from "./index.js";
 
 export type MakeFormat = Exclude<ContentFormat, "check">;
 
@@ -440,13 +440,15 @@ const SHOOT_SCHEMA = {
           durationSec: { type: "number" },
           what: { type: "string" },
           how: { type: "string" },
+          angle: { type: "string", enum: ["eye", "top", "low", "side"] },
+          move: { type: "string", enum: ["still", "push_in", "pull_out", "pan_left", "pan_right", "tilt_up", "tilt_down", "follow"] },
           line: { type: "string" },
           onScreenText: { type: "string" },
           props: { type: "string" },
           light: { type: "string" },
           tip: { type: "string" },
         },
-        required: ["role", "shot", "durationSec", "what", "how", "line", "onScreenText", "props", "light", "tip"],
+        required: ["role", "shot", "durationSec", "what", "how", "angle", "move", "line", "onScreenText", "props", "light", "tip"],
       },
     },
     caption: { type: "string" },
@@ -485,6 +487,7 @@ export function buildShootPrompt(b: ShootBrief, img: { ref: number; mood: number
     `- durationSec 합계는 ${target}초. 첫 장면(hook)은 3초 이내.`,
     "- what: 무엇을 찍는지 한 문장 (대상·행동).",
     "- how: 혼자 따라 찍을 수 있게 자세히 — 휴대폰 위치·높이·각도, 거리, 카메라 움직임(고정·패닝·줌), 손동작, 시작과 끝 동작. 2~3문장.",
+    "- angle: 카메라 높이 (eye 눈높이 / top 위에서 내려다보기 / low 아래에서 올려다보기 / side 옆에서). move: 카메라 움직임 (still 고정 / push_in 다가가기 / pull_out 물러나기 / pan_left·pan_right 옆으로 훑기 / tilt_up·tilt_down 위아래 / follow 따라가기). how에 쓴 것과 같게. 가이드 영상 그림과 촬영 화면에 그대로 쓰여요.",
     "- line: 대본이 있으면 장면에 나눠 넣고, 없으면 짧은 내레이션을 새로 씁니다. 말이 없는 장면은 빈 문자열.",
     "- onScreenText: 화면 자막 16자 이내, 참고 릴스의 자막 말투를 따릅니다.",
     "- props: 그 장면에 필요한 소품·대상 (사용자가 올린 대상·소품을 쓰고, 없으면 집에 있을 법한 것).",
@@ -537,6 +540,13 @@ export function normalizeShoot(raw: unknown, b: ShootBrief): ShootPlan | undefin
   const durs = list.map((x) => (Number.isFinite(Number(x.durationSec)) && Number(x.durationSec) > 0 ? Number(x.durationSec) : target / n));
   const sum = durs.reduce((s, x) => s + x, 0);
   // 참고 릴스 컷 리듬을 살리려고 0.1초 단위로 맞춘다 (최소 0.5초)
+  const camOf = (x: Record<string, unknown>) => {
+    const fb = camFromText(str(x.how, 400), (SHOTS.includes(x.shot as ShotType) ? x.shot : "medium") as ShotType);
+    return {
+      angle: CAM_ANGLES.includes(x.angle as CamAngle) ? (x.angle as CamAngle) : fb.angle,
+      move: CAM_MOVES.includes(x.move as CamMove) ? (x.move as CamMove) : fb.move,
+    };
+  };
   const scaled = durs.map((d) => Math.max(0.5, Math.round((d / sum) * target * 10) / 10));
   const diff = Math.round((target - scaled.reduce((s, x) => s + x, 0)) * 10) / 10;
   const li = scaled.indexOf(Math.max(...scaled));
@@ -550,6 +560,7 @@ export function normalizeShoot(raw: unknown, b: ShootBrief): ShootPlan | undefin
     onScreenText: str(x.onScreenText, 24) || str(x.what, 16),
     tip: str(x.tip, 120),
     how: str(x.how, 400) || undefined,
+    ...camOf(x),
     line: str(x.line, 160) || undefined,
     props: str(x.props, 120) || undefined,
     light: str(x.light, 100) || undefined,
