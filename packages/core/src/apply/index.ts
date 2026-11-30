@@ -24,6 +24,8 @@ import { buildSkeleton, classifyQuestion, parseCharLimit, RUBRIC, type QuestionT
 import { sameQuestion, type FormField, type FormParse } from "./form.js";
 
 export * from "./form.js";
+export * from "./webform.js";
+import { type CountMode, countText, charBudget, clampByMode } from "./webform.js";
 
 export interface ApplyQuestion {
   id: number;
@@ -116,6 +118,8 @@ export interface Application {
   formFields?: FormField[];
   /** 양식 파일 이름 (표시용) */
   formName?: string;
+  /** 지원 사이트가 글자 수를 세는 방식 (없으면 공백 포함) */
+  countMode?: CountMode;
   updatedAt: string;
 }
 
@@ -266,6 +270,9 @@ export function buildCoachPrompt(
       번호: i,
       문항: q.text,
       글자수제한: q.charLimit ?? null,
+      ...(q.charLimit && app.countMode && app.countMode !== "chars"
+        ? { 세는방식: app.countMode, 한글기준대략글자수: charBudget(q.charLimit, app.countMode), 지금글사이트기준: countText(app.answers[i]?.text ?? "", app.countMode) }
+        : {}),
       강조하면좋은점: q.emphasize.map((c) => `${c} ${RUBRIC[c]}`),
       지금글: app.answers[i]?.text ?? "",
       지금글글자수: charCount(app.answers[i]?.text ?? ""),
@@ -368,7 +375,7 @@ export async function coachTurn(
     const q = Number(u.q);
     const text = typeof u.text === "string" ? u.text.trim() : "";
     if (!Number.isInteger(q) || q < 0 || q >= next.questions.length || !text) continue;
-    next.answers[q] = { text: clampToLimit(text, next.questions[q]!.charLimit), by: "coach", updatedAt: now() };
+    next.answers[q] = { text: clampToLimit(text, next.questions[q]!.charLimit, next.countMode), by: "coach", updatedAt: now() };
     edits.push({ q, change: typeof u.change === "string" ? u.change.slice(0, 80) : "초안을 고쳤어요" });
   }
   const focus = Number(raw.focus);
@@ -413,7 +420,8 @@ export function addMaterials(app: Application, materials: MaterialInput[]): Appl
 }
 
 /** 글자 수 제한을 넘으면 마지막 문장 단위로 줄인다 */
-export function clampToLimit(text: string, limit?: number): string {
+export function clampToLimit(text: string, limit?: number, mode?: CountMode): string {
+  if (mode && mode !== "chars") return clampByMode(text, limit, mode);
   if (!limit || charCount(text) <= limit) return text;
   const chars = [...text].slice(0, limit);
   const cut = chars.join("");
@@ -519,7 +527,7 @@ export function coachTurnByRules(
   function writeDraft(k: number) {
     const s = next.rule![k]!;
     const body = s.notes.map((n) => n.replace(/\s+/g, " ").trim()).filter(Boolean).join("\n\n");
-    const text = clampToLimit(body, next.questions[k]!.charLimit);
+    const text = clampToLimit(body, next.questions[k]!.charLimit, next.countMode);
     next.answers[k] = { text, by: "coach", updatedAt: now() };
     s.stage = "done";
     edits.push({ q: k, change: "대화 내용을 순서대로 모아 초안을 넣었어요" });
@@ -586,9 +594,10 @@ export function importForm(app: Application, form: FormParse, fileName?: string)
     if (i >= 0) {
       merged++;
       const q = app.questions[i]!;
-      if (f.charLimit && !q.charLimit) {
+      // 양식(실제 제출하는 곳)의 글자 수가 공고와 다르면 양식을 따른다
+      if (f.charLimit && q.charLimit !== f.charLimit) {
         q.charLimit = f.charLimit;
-        q.text = parseCharLimit(q.text) === undefined ? `${q.text} (${f.charLimit}자)` : q.text;
+        q.text = parseCharLimit(q.text) === undefined ? `${q.text} (${f.charLimit}자)` : q.text.replace(/(\d{2,4})\s*자/, `${f.charLimit}자`);
       }
       continue;
     }

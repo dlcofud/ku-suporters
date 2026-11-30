@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { PublicApp } from "@/lib/apply";
+import { COUNT_MODES, countText, type CountMode } from "@supportlab/core/apply/webform";
 
 const RUBRIC: Record<string, string> = {
   E1: "SNS 운영 성과", E2: "사전 제작 콘텐츠", E3: "툴 활용", E4: "분야 연결 경험",
@@ -30,7 +31,7 @@ async function shrinkImage(f: File): Promise<File> {
   }
 }
 const kb = (n: number) => (n > 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)}MB` : `${Math.max(1, Math.round(n / 1024))}KB`);
-const count = (s: string) => [...s].length;
+const count = (s: string, mode: CountMode = "chars") => countText(s, mode);
 const reduceMotion = () => typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
 type Edit = { q: number; change: string };
@@ -61,6 +62,10 @@ export function ApplyStudio({ initial, activityName, aiLabel, aiMode, prefill }:
   const [newQ, setNewQ] = useState("");
   const [formBusy, setFormBusy] = useState(false);
   const [formMsg, setFormMsg] = useState<{ ok: boolean; text: string }>();
+  const [formUrl, setFormUrl] = useState("");
+  const [copied, setCopied] = useState<number>();
+  const mode: CountMode = app.countMode ?? "chars";
+  const modeLabel = COUNT_MODES.find((m) => m.id === mode)?.label ?? "공백 포함";
   const [pasteOpen, setPasteOpen] = useState(false);
   const [paste, setPaste] = useState("");
   const chatEnd = useRef<HTMLDivElement>(null);
@@ -197,13 +202,15 @@ export function ApplyStudio({ initial, activityName, aiLabel, aiMode, prefill }:
     setFormMsg(undefined);
     try {
       const res = await fetch("/api/apply/form", { method: "POST", body: fd });
-      const data = (await res.json()) as { app?: PublicApp; added?: number; merged?: number; fields?: number; error?: string };
+      const data = (await res.json()) as { app?: PublicApp; added?: number; merged?: number; fields?: number; error?: string; countMode?: CountMode };
       if (!res.ok || !data.app) throw new Error(data.error || "양식을 읽지 못했어요");
       setApp(data.app);
       setTexts(data.app.answers.map((a) => a.text));
       setRevealLast(data.app.chat.length - 1);
-      setFormMsg({ ok: true, text: `문항 ${data.added ?? 0}개를 더하고 ${data.merged ?? 0}개를 합쳤어요${data.fields ? ` · 직접 채울 항목 ${data.fields}개` : ""}` });
+      const cm = data.countMode ? COUNT_MODES.find((m) => m.id === data.countMode)?.label : undefined;
+      setFormMsg({ ok: true, text: `문항 ${data.added ?? 0}개를 더하고 ${data.merged ?? 0}개를 합쳤어요${data.fields ? ` · 직접 채울 항목 ${data.fields}개` : ""}${cm ? ` · 글자 수는 사이트 안내대로 '${cm}'로 셀게요` : ""}` });
       setPaste("");
+      setFormUrl("");
       setPasteOpen(false);
     } catch (e) {
       setFormMsg({ ok: false, text: e instanceof Error ? e.message : "양식을 읽지 못했어요" });
@@ -229,6 +236,13 @@ export function ApplyStudio({ initial, activityName, aiLabel, aiMode, prefill }:
     } finally {
       setTimeout(() => { setDownloading(false); setSaved(undefined); }, 1800);
     }
+  }
+
+  /** 문항 하나 복사 (사이트 칸에 하나씩 붙여넣기) */
+  async function copyOne(i: number) {
+    await navigator.clipboard.writeText(texts[i] ?? "").catch(() => undefined);
+    setCopied(i);
+    setTimeout(() => setCopied((c) => (c === i ? undefined : c)), 1600);
   }
 
   async function copyAll() {
@@ -315,13 +329,19 @@ export function ApplyStudio({ initial, activityName, aiLabel, aiMode, prefill }:
           </div>
           <div className="row">
             {saved && <span className="small" role="status" style={{ fontWeight: 800 }}>{saved}</span>}
+            <label className="small row" style={{ gap: 6, flexWrap: "nowrap" }} title="지원 사이트가 글자 수를 세는 방식에 맞춰 세고, 코치도 그 길이에 맞춰 써요">
+              글자 수
+              <select value={mode} onChange={(e) => save({ countMode: e.target.value }, `글자 수를 '${COUNT_MODES.find((m) => m.id === e.target.value)?.label}'로 세요`)} aria-label="글자 수 세는 방식" style={{ width: "auto" }}>
+                {COUNT_MODES.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+              </select>
+            </label>
             <button type="button" className="btn" onClick={copyAll}>전체 복사</button>
             <button type="button" className="btn" onClick={downloadDocx} disabled={downloading || !app.questions.length} title="문항과 답을 워드(.docx)로 받아요">{downloading ? "만드는 중…" : "워드로 받기"}</button>
             <button type="button" className="btn" onClick={() => { if (confirm("대화와 지원서 글을 모두 지우고 처음부터 할까요?")) save({ reset: true }, "처음부터 다시 시작해요"); }}>처음부터</button>
           </div>
         </div>
         {app.questions.map((q, i) => {
-          const n = count(texts[i] ?? "");
+          const n = count(texts[i] ?? "", mode);
           const over = q.charLimit ? n > q.charLimit : false;
           const a = app.answers[i];
           return (
@@ -346,7 +366,12 @@ export function ApplyStudio({ initial, activityName, aiLabel, aiMode, prefill }:
                 <span className="muted">
                   {typing[i] ? "코치가 쓰는 중…" : a?.text ? (dirty.has(i) || a.by === "user" ? "내가 고친 글" : "코치가 쓴 초안 · 직접 고쳐도 돼요") : "아직 비어 있어요"}
                 </span>
-                <span className={over ? "red" : undefined} style={{ fontWeight: 800 }}>{n}{q.charLimit ? ` / ${q.charLimit}자` : "자"}{over ? " · 초과" : ""}</span>
+                <span className="row" style={{ gap: 8, flexWrap: "nowrap" }}>
+                  <span className={over ? "red" : undefined} style={{ fontWeight: 800 }} title={`${modeLabel}로 세요`}>
+                    {n}{q.charLimit ? ` / ${q.charLimit}` : ""}{mode.startsWith("bytes") ? "바이트" : "자"}{mode !== "chars" ? ` (${modeLabel})` : ""}{over ? " · 초과" : ""}
+                  </span>
+                  <button type="button" className="btn sm" onClick={() => void copyOne(i)} disabled={!(texts[i] ?? "").trim()} aria-label={`${i + 1}번 답 복사`}>{copied === i ? "복사됨 ✓" : "복사"}</button>
+                </span>
               </div>
               {app.focus !== i && (
                 <button type="button" className="link-btn small" disabled={busy} onClick={() => { setTab("chat"); send(`${i + 1}번 문항 이야기해요`); }}>이 문항 이야기하기 →</button>
@@ -386,11 +411,19 @@ export function ApplyStudio({ initial, activityName, aiLabel, aiMode, prefill }:
           </section>
         )}
         <section className="card formup">
-          <h3>지원서 양식 올리기</h3>
-          <p className="small muted" style={{ margin: 0 }}>로그인해야 받을 수 있는 양식이 있다면 받아서 올려 주세요. 서술형 문항과 글자 수를 읽어 위에 더하고, 공고 문항과 겹치면 하나로 합쳐요. 파일은 저장하지 않아요.</p>
+          <h3>지원서 양식 가져오기</h3>
+          <p className="small muted" style={{ margin: 0 }}>양식 파일, 지원 페이지 링크, 지원 페이지 화면 캡처 중 편한 걸로요. 서술형 문항과 글자 수를 읽어 위에 더하고, 공고 문항과 겹치면 하나로 합쳐요. 파일·캡처는 저장하지 않아요.</p>
+          <form className="row" style={{ flexWrap: "nowrap", gap: 6 }} onSubmit={(e) => { e.preventDefault(); if (formUrl.trim()) { const fd = new FormData(); fd.set("url", formUrl.trim()); uploadForm(fd); } }}>
+            <input type="url" value={formUrl} onChange={(e) => setFormUrl(e.target.value)} placeholder="지원 페이지 링크 (구글폼처럼 로그인 없이 열리는 곳)" aria-label="지원 페이지 링크" style={{ flex: 1, minWidth: 0 }} disabled={formBusy} />
+            <button className="btn" type="submit" disabled={formBusy || !formUrl.trim()}>링크로 읽기</button>
+          </form>
           <div className="row">
             <label className="btn" style={{ cursor: formBusy ? "progress" : "pointer" }}>
-              {formBusy ? <><i className="spin" aria-hidden="true" /> 읽는 중…</> : "파일 고르기 (.docx · .hwpx)"}
+              {formBusy ? <><i className="spin" aria-hidden="true" /> 읽는 중…</> : "화면 캡처 올리기 (최대 4장)"}
+              <input type="file" accept="image/*" multiple hidden disabled={formBusy} onChange={async (e) => { const fl = [...(e.target.files ?? [])].slice(0, 4); e.target.value = ""; if (!fl.length) return; const fd = new FormData(); for (const f of fl) fd.append("images", await shrinkImage(f)); uploadForm(fd); }} />
+            </label>
+            <label className="btn" style={{ cursor: formBusy ? "progress" : "pointer" }}>
+              양식 파일 (.docx · .hwpx)
               <input type="file" accept=".docx,.hwpx,.txt" hidden disabled={formBusy} onChange={(e) => { const f = e.target.files?.[0]; if (f) { const fd = new FormData(); fd.set("file", f); uploadForm(fd); } e.target.value = ""; }} />
             </label>
             <button type="button" className="link-btn small" onClick={() => setPasteOpen((v) => !v)}>{pasteOpen ? "닫기" : "글로 붙여넣기"}</button>
@@ -402,6 +435,9 @@ export function ApplyStudio({ initial, activityName, aiLabel, aiMode, prefill }:
             </form>
           )}
           {formMsg && <p className={formMsg.ok ? "note ok small" : "note warn small"} role="status" style={{ margin: 0 }}>{formMsg.text}</p>}
+          <p className="small muted" style={{ margin: 0 }}>
+            로그인해야 열리는 채용 사이트는 화면 캡처로 올려 주세요. 사이트에 옮길 땐 문항마다 <b>복사</b>를 눌러 하나씩 붙여넣고, 그 사이트의 <b>임시저장</b>을 먼저 눌러 두세요. 오래 두면 로그인이 풀려 쓴 글이 날아가는 곳이 많아요.
+          </p>
         </section>
         <form className="card" onSubmit={(e) => { e.preventDefault(); if (newQ.trim()) { save({ addQuestion: newQ }, "문항을 더했어요"); setNewQ(""); } }}>
           <div className="row" style={{ alignItems: "flex-end", flexWrap: "nowrap" }}>
