@@ -1,7 +1,15 @@
 /** 릴리즈 노트. 새 기능을 합칠 때 맨 위에 한 줄씩 추가해 주세요. */
-export const APP_VERSION = "0.32.0";
+export const APP_VERSION = "0.33.0";
 
 export const RELEASES: { version: string; date: string; items: string[] }[] = [
+  {
+    version: "0.33.0",
+    date: "2026-11-30",
+    items: [
+      "촬영 가이드에 '가이드 영상'이 생겼어요: 장면마다 구도(클로즈업 · 손 시점 · 전체 공간 등) · 길이 · 화면 자막 자리를 움직이는 그림으로 보여 줘요. 전체를 실제 길이로 재생하거나 장면 하나만 반복해 볼 수 있어요",
+      "'영상으로 저장'을 누르면 가이드 영상을 파일로 받아 촬영할 때 옆에 띄워 둘 수 있어요",
+    ],
+  },
   {
     version: "0.32.0",
     date: "2026-11-30",

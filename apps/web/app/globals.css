@@ -667,3 +667,12 @@ button.nav.parent.on-parent{color:#fff;font-weight:800}
   .homecal .chip .who,.homecal .clash{display:none}
   .homecal .chip.k-dead{border-width:1.5px}
 }
+
+/* 촬영 가이드 영상 */
+.guidev{display:grid;grid-template-columns:minmax(180px,260px) 1fr;gap:16px;align-items:start;padding:12px;border:1.5px solid var(--ink);border-radius:12px;background:var(--surface)}
+.guidev-canvas{width:100%;aspect-ratio:9/16;border-radius:12px;border:1.5px solid var(--ink);background:#fff}
+.guidev-list{display:grid;gap:6px;max-height:340px;overflow:auto}
+.guidev-item{display:grid;gap:2px;text-align:left;padding:8px 10px;border:1px solid var(--line2);border-radius:8px;background:var(--surface);color:var(--ink);font:inherit;cursor:pointer}
+.guidev-item .muted{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.guidev-item.on{border-color:var(--ink);background:var(--hlbg)}
+@media (max-width:760px){.guidev{grid-template-columns:1fr}.guidev-canvas{max-width:260px;justify-self:center}}
