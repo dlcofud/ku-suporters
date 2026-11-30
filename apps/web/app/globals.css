@@ -730,3 +730,7 @@ button.nav.parent.on-parent{color:#fff;font-weight:800}
 .blog-checks li.no{background:#FFF1E6;border-color:#F4B183}
 .blog-sec{display:grid;gap:6px;padding:10px;border-left:3px solid var(--ink);background:#FAFBFD}
 @media (max-width:640px){.card-strip{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:80%;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:6px}.card-edit{scroll-snap-align:start}}
+.thumb.pick{padding:0;cursor:pointer}
+.thumb.pick.on{outline:3px solid var(--ink);outline-offset:2px}
+.post-grid{display:grid;grid-template-columns:minmax(0,340px) 1fr;gap:16px;align-items:start}
+@media (max-width:640px){.post-grid{grid-template-columns:1fr}}
