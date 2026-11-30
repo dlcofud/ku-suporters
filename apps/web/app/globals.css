@@ -734,6 +734,8 @@ button.nav.parent.on-parent{color:#fff;font-weight:800}
 .thumb.pick.on{outline:3px solid var(--ink);outline-offset:2px}
 .post-grid{display:grid;grid-template-columns:minmax(0,340px) 1fr;gap:16px;align-items:start}
 @media (max-width:640px){.post-grid{grid-template-columns:1fr}}
+.role-list{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+.role-list li{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;border:1px solid var(--line);border-radius:6px;background:var(--surface)}
 /* 회원가입: 개인정보 수집·이용 동의 (한 줄 체크 + '보기' 팝업) */
 .consent-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0 2px;border-top:1px solid var(--line2)}
 .consent-row .check{font-size:14px;align-items:center}
