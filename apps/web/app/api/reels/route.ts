@@ -17,7 +17,7 @@ export const maxDuration = 120;
  */
 export async function POST(req: Request) {
   const user = await currentUser();
-  if (!canCurate(user)) return Response.json({ error: "팀원만 올릴 수 있어요" }, { status: 403 });
+  if (!(await canCurate(user))) return Response.json({ error: "팀원만 올릴 수 있어요" }, { status: 403 });
   let body: { storageKey?: string; link?: string; keywords?: string } = {};
   let storageKey = "";
   if ((req.headers.get("content-type") ?? "").includes("multipart/form-data")) {

@@ -16,7 +16,7 @@ export default async function Forbidden({ searchParams }: { searchParams: Promis
       <p style={{ margin: 0 }}>이 화면은 {need.what} 곳이에요. 다른 사용자의 자료와 크레딧이 걸려 있어서 정해진 사람만 쓸 수 있어요.</p>
       {user.loginId ? (
         <p className="small muted" style={{ margin: 0 }}>
-          운영자라면 서버 환경 변수 <code>{need.env}</code>에 내 아이디 <b>{user.loginId}</b>를 넣어 달라고 요청해 주세요.
+          관리자에게 내 아이디 <b>{user.loginId}</b>를 알려 주고, 관리자의 <b>계정 설정 → 권한 관리</b>에서 권한을 받아 주세요.
         </p>
       ) : (
         <p className="small muted" style={{ margin: 0 }}>
