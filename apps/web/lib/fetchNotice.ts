@@ -1,6 +1,6 @@
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
-import { notice } from "@supportlab/core";
+import { notice, apply } from "@supportlab/core";
 
 /**
  * 사용자가 붙여넣은 공고 링크 한 페이지를 가져와 본문을 뽑는다.
@@ -102,7 +102,8 @@ export async function fetchImage(raw: string): Promise<{ data: Buffer; mediaType
   }
 }
 
-export async function fetchNotice(raw: string): Promise<notice.ExtractedNotice & { finalUrl: string; posters: string[] }> {
+/** 한 페이지의 HTML을 안전하게 받는다 (내부 주소 차단, 리다이렉트마다 확인, 10초, 3MB) */
+export async function fetchPageHtml(raw: string): Promise<{ html: string; contentType: string | null; finalUrl: string }> {
   let url: URL;
   try {
     url = new URL(raw.trim());
@@ -140,11 +141,7 @@ export async function fetchNotice(raw: string): Promise<notice.ExtractedNotice &
     } catch {
       html = new TextDecoder("utf-8").decode(bytes);
     }
-    const ex = /text\/plain/i.test(ct ?? "") ? { title: undefined, text: html.trim(), source: "body" as const, images: [], imageOnly: false } : notice.extractNoticeFromHtml(html, url.toString());
-    // 공고가 이미지로만 돼 있어도 포스터를 읽으면 되니 바로 실패하지 않는다
-    const posters = /html/i.test(ct ?? "html") ? notice.pickPosterImages(html, url.toString(), 3) : [];
-    if (ex.text.replace(/\s/g, "").length < 40 && posters.length === 0) throw new NoticeFetchError("empty", "페이지에서 공고 내용을 찾지 못했어요. 본문을 붙여 넣거나 공고 이미지를 올려 주세요");
-    return { ...ex, finalUrl: url.toString(), posters };
+    return { html, contentType: ct, finalUrl: url.toString() };
   } catch (e) {
     if (e instanceof NoticeFetchError) throw e;
     if ((e as Error)?.name === "AbortError") throw new NoticeFetchError("timeout", "페이지가 너무 늦게 열려요. 잠시 후 다시 시도하거나 본문을 붙여 넣어 주세요");
@@ -152,4 +149,26 @@ export async function fetchNotice(raw: string): Promise<notice.ExtractedNotice &
   } finally {
     clearTimeout(timer);
   }
+}
+
+export async function fetchNotice(raw: string): Promise<notice.ExtractedNotice & { finalUrl: string; posters: string[] }> {
+  const { html, contentType: ct, finalUrl } = await fetchPageHtml(raw);
+  const ex = /text\/plain/i.test(ct ?? "") ? { title: undefined, text: html.trim(), source: "body" as const, images: [], imageOnly: false } : notice.extractNoticeFromHtml(html, finalUrl);
+  // 공고가 이미지로만 돼 있어도 포스터를 읽으면 되니 바로 실패하지 않는다
+  const posters = /html/i.test(ct ?? "html") ? notice.pickPosterImages(html, finalUrl, 3) : [];
+  if (ex.text.replace(/\s/g, "").length < 40 && posters.length === 0) throw new NoticeFetchError("empty", "페이지에서 공고 내용을 찾지 못했어요. 본문을 붙여 넣거나 공고 이미지를 올려 주세요");
+  return { ...ex, finalUrl, posters };
+}
+
+/**
+ * 지원서 링크(구글폼 등 로그인 없이 열리는 폼)에서 문항을 읽는다.
+ * 구글폼은 페이지 안의 폼 데이터를, 그 밖은 본문 글을 읽어 문항 규칙으로 나눈다.
+ */
+export async function fetchFormPage(raw: string): Promise<{ parsed: apply.FormParse; countHint?: apply.CountMode; finalUrl: string }> {
+  const { html, contentType: ct, finalUrl } = await fetchPageHtml(raw);
+  if (/accounts\.google\.com|ServiceLogin/.test(finalUrl)) throw new NoticeFetchError("http", "로그인해야 열리는 폼이에요. 화면을 캡처해서 올려 주세요");
+  const g = apply.parseGoogleForm(html);
+  if (g && (g.questions.length || g.fields.length)) return { parsed: g, countHint: g.countHint, finalUrl };
+  const text = /text\/plain/i.test(ct ?? "") ? html : notice.extractNoticeFromHtml(html, finalUrl).text;
+  return { parsed: apply.parseFormText(text), countHint: apply.detectCountMode(text), finalUrl };
 }
