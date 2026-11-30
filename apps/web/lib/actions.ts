@@ -655,10 +655,12 @@ export async function cancelPostAction(formData: FormData) {
   revalidatePath("/studio");
 }
 
-/** 데모용: 주기 작업을 지금 한 번 실행한다. 실제 배포에서는 /api/cron/publish 가 5분마다 실행된다. */
-export async function runTickNowAction() {
+/** 지금 상태 확인: 주기 작업을 지금 한 번 실행하고, 무엇이 바뀌었는지 화면에 알려 준다. (배포에서는 /api/cron/publish 도 주기적으로 실행된다) */
+export async function runTickNowAction(formData: FormData) {
   const user = await requireUser();
-  let mine = (await repo.listPosts(user.id)).filter((p) => !["published", "failed", "canceled"].includes(p.status));
+  const planItemId = String(formData.get("planItemId") || "");
+  const before = (await repo.listPosts(user.id)).filter((p) => !["published", "failed", "canceled"].includes(p.status));
+  let mine = before;
   const { client, tokenFor, demo } = publisherFor(user);
   if (demo) {
     // 데모: 예약 시각까지 기다리지 않고 컨테이너 생성 → 처리 → 게시 단계를 바로 진행해 보여준다
@@ -669,7 +671,20 @@ export async function runTickNowAction() {
     mine = await publish.tick(mine, new Date(), client, tokenFor);
   }
   await repo.savePosts(mine);
+  const prev = new Map(before.map((p) => [p.id, p.status]));
+  const changed = mine.filter((p) => prev.get(p.id) !== p.status);
+  const label: Record<string, string> = { container_created: "인스타가 영상을 처리하기 시작했어요", ready: "게시 대기로 바뀌었어요", published: "게시됐어요", failed: "실패했어요", scheduled: "다시 예약 상태예요" };
+  let msg: string;
+  if (!before.length) msg = "확인할 예약이 없어요.";
+  else if (changed.length) msg = changed.map((p) => label[p.status] ?? p.status).join(" · ");
+  else {
+    const next = Math.min(...mine.map((p) => new Date(p.publishAt).getTime()));
+    const at = new Date(next).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit" });
+    msg = next > Date.now() ? `바뀐 것 없음 · 아직 예약 시각(${at}) 전이에요. 시각이 되면 자동으로 올라가요.` : "바뀐 것 없음 · 인스타가 아직 처리 중이에요. 몇 분 뒤 다시 확인해 주세요.";
+  }
+  const time = new Date().toLocaleTimeString("ko-KR", { timeZone: "Asia/Seoul", hour: "numeric", minute: "2-digit" });
   revalidatePath("/studio");
+  redirect(`/studio?${planItemId ? `item=${encodeURIComponent(planItemId)}&` : ""}tick=${encodeURIComponent(`${time} 확인 · ${msg}`)}#posts`);
 }
 
 /* ---------------- 합격자 기여 ---------------- */

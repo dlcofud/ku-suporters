@@ -1,0 +1,29 @@
+# 예약 게시를 제때 올리기 위한 주기 작업.
+# Vercel 무료 플랜의 Cron은 하루 한 번만 돌아서, 저녁 7시 예약이 다음 날 아침에야 올라간다.
+# 그래서 GitHub Actions가 5분마다 배포 사이트의 /api/cron/publish 를 부른다.
+# (GitHub 예약 작업은 붐빌 때 몇 분 늦게 돌 수 있다)
+# Vercel에 CRON_SECRET 을 넣었다면, 저장소 Settings → Secrets and variables → Actions → Secrets 에도 같은 값으로 CRON_SECRET 을 넣는다.
+name: publish-tick
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch: {}
+
+permissions: {}
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Call /api/cron/publish
+        env:
+          SITE_URL: ${{ vars.SITE_URL || 'https://ku-suporters.vercel.app' }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          code=$(curl -sS -o body.json -w '%{http_code}' --max-time 90 \
+            ${CRON_SECRET:+-H "Authorization: Bearer $CRON_SECRET"} \
+            "$SITE_URL/api/cron/publish" || echo 000)
+          echo "HTTP $code $(cat body.json 2>/dev/null)"
+          [ "$code" = "200" ]

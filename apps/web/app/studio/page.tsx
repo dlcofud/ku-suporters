@@ -22,9 +22,14 @@ const ERR: Record<string, string> = {
 };
 const STATUS: Record<string, string> = { scheduled: "예약됨", container_created: "인스타 처리 중", ready: "게시 대기", published: "게시 완료", failed: "실패", canceled: "취소됨" };
 
+/** 지나온 단계는 접어 둔다: 제목 줄만 보이고 누르면 펼쳐진다 */
+function FoldHead({ title, note }: { title: string; note?: string }) {
+  return <summary className="card fold-head"><b>{title}</b>{note ? <span className="small muted">{note}</span> : null}</summary>;
+}
+
 export const maxDuration = 60; // 영상 편집에 시간이 걸린다
 
-export default async function StudioPage({ searchParams }: { searchParams: Promise<{ item?: string; error?: string; made?: string; note?: string; cap?: string; ask?: string; saved?: string }> }) {
+export default async function StudioPage({ searchParams }: { searchParams: Promise<{ item?: string; error?: string; made?: string; note?: string; cap?: string; ask?: string; saved?: string; tick?: string }> }) {
   const user = await requireUser();
   const sp = await searchParams;
   const act = await currentActivity(user.id);
@@ -44,6 +49,8 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
   const at = new Date(Math.max(planned, Date.now() + 3600_000) + 9 * 3600_000);
   const defaultAt = at.toISOString().slice(0, 16);
   const stepNow = renders.length ? 3 : match?.matches.some((m) => m.clip) ? 2 : scenes ? 1 : 0;
+  const shotDone = !!renders.length || !!match?.ready; // 모든 장면을 올렸거나 이미 편집했으면 촬영 단계는 지나감
+  const scheduled = posts.some((p) => p.status !== "canceled");
   // key: 다른 게시물로 바꾸면 화면 전체를 새로 그려, 앞 게시물에 입력하던 값이 남지 않게 한다
   return (
     <Fragment key={item.id}>
@@ -68,7 +75,7 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
       </section>
 
       <details className="shoot-details" open={!scenes}>
-        <summary className="card"><b>① 참고 자료 넣고 촬영 가이드 받기</b>{scenes ? <span className="small muted"> · 다시 만들려면 펼치세요</span> : null}</summary>
+        <FoldHead title="① 참고 자료 넣고 촬영 가이드 받기" note={scenes ? "다시 만들려면 펼치세요" : undefined} />
         <ShootForm
           planItemId={item.id}
           product={item.product ?? act.name.split(" ")[0] ?? ""}
@@ -86,8 +93,9 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
       </details>
 
       {item.shoot?.analysis && (
+        <details className="shoot-details" open={stepNow === 1}>
+        <FoldHead title="참고 자료에서 읽은 것" note={stepNow === 1 ? undefined : "펼쳐서 보기"} />
         <section className="card">
-          <h2>참고 자료에서 읽은 것</h2>
           <div className="grid g2" style={{ gap: 8 }}>
             {[
               ["컷 리듬", item.shoot.analysis.pace],
@@ -110,9 +118,12 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
             <p className="small muted" style={{ margin: 0 }}>참고: {item.shoot.refLinks.map((l, i) => <a key={l} href={l} target="_blank" rel="noreferrer">릴스 {i + 1}{" "}</a>)}</p>
           )}
         </section>
+        </details>
       )}
 
       {scenes && match && (
+        <details className="shoot-details" open={!shotDone}>
+        <FoldHead title={`② 촬영·업로드 · ${match.matches.filter((m) => m.clip).length}/${scenes.length}장면 올림`} note={shotDone ? "다시 찍으려면 펼치세요" : undefined} />
         <form action={uploadClipsAction} className="card">
           <input type="hidden" name="planItemId" value={item.id} />
           <div className="row between"><h2>② 촬영 가이드 · 장면 {scenes.length}개 · {scenes.reduce((s2, x) => s2 + x.durationSec, 0)}초</h2><span className="small muted">장면마다 영상을 하나씩 찍어 올려 주세요. 조금 길게 찍으면 좋은 부분만 골라 써요. 가로·세로 모두 괜찮아요 (9:16으로 맞춰요).</span></div>
@@ -166,9 +177,28 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
             <ClipUploader planItemId={item.id} scenes={match.matches.map((m) => ({ index: m.scene.index, label: content.SHOT_LABEL[m.scene.shot] }))} />
           )}
         </form>
+        </details>
+      )}
+
+      {match && match.matches.some((m) => m.clip) && (
+        <details className="shoot-details" open={!renders.length}>
+        <FoldHead title={`③ 자동 편집${renders.length ? " · 완료" : ""}`} note={renders.length ? "다시 편집하려면 펼치세요" : undefined} />
+        <form action={renderAction} className="card">
+          <input type="hidden" name="planItemId" value={item.id} />
+          <h2>③ 자동 편집</h2>
+          <span className="small muted">장면마다 움직임·말소리를 재서 장면에 맞는 구간을 고르고, 9:16으로 맞추고, 화면 자막을 넣어 하나의 릴스로 만들어요 (오픈소스 ffmpeg).{!match.ready && " 빠진 장면은 건너뛰어요."}</span>
+          <div className="row">
+            <label className="check"><input type="checkbox" name="captions" value="on" defaultChecked />화면 자막 넣기</label>
+            <SubmitButton pendingText="편집하는 중…">{renders.length ? "다시 편집하기" : "편집하기"}</SubmitButton>
+          </div>
+          <PendingNote steps={["클립마다 움직임과 소리를 재고 있어요", "장면에 맞는 구간을 고르고 있어요", "9:16으로 맞추고 자막을 넣고 있어요", "릴스 한 편으로 이어 붙이고 있어요"]} hint="15초 릴스 기준 보통 20초~1분 걸려요." />
+        </form>
+        </details>
       )}
 
       {scenes && (
+        <details className="shoot-details" open={stepNow === 3 && !scheduled || !!sp.cap || !!sp.ask || !!sp.saved}>
+        <FoldHead title={`④ 캡션${item.caption ? " · 저장됨" : ""}`} note={stepNow < 3 ? "미리 써 둘 수 있어요" : scheduled ? "고치려면 펼치세요" : undefined} />
         <section id="caption" className="grid g2" style={{ alignItems: "start" }}>
           <form action={captionAction} className="card">
             <input type="hidden" name="planItemId" value={item.id} />
@@ -197,25 +227,13 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
             <span className="small muted">마지막 문장은 내 말투로 한 번 고쳐 주세요. 저장한 캡션이 예약 게시에 들어가요.</span>
           </form>
         </section>
+        </details>
       )}
 
-      {match && match.matches.some((m) => m.clip) && (
-        <form action={renderAction} className="card row between">
-          <input type="hidden" name="planItemId" value={item.id} />
-          <div>
-            <h2>③ 자동 편집</h2>
-            <span className="small muted">장면마다 움직임·말소리를 재서 장면에 맞는 구간을 고르고, 9:16으로 맞추고, 화면 자막을 넣어 하나의 릴스로 만들어요 (오픈소스 ffmpeg).{!match.ready && " 빠진 장면은 건너뛰어요."}</span>
-          </div>
-          <label className="check"><input type="checkbox" name="captions" value="on" defaultChecked />화면 자막 넣기</label>
-          <SubmitButton pendingText="편집하는 중…">편집하기</SubmitButton>
-          <div style={{ flexBasis: "100%" }}>
-            <PendingNote steps={["클립마다 움직임과 소리를 재고 있어요", "장면에 맞는 구간을 고르고 있어요", "9:16으로 맞추고 자막을 넣고 있어요", "릴스 한 편으로 이어 붙이고 있어요"]} hint="15초 릴스 기준 보통 20초~1분 걸려요." />
-          </div>
-        </form>
-      )}
-
-      {renders.map((r) => (
-        <section key={r.id} className="grid g2" style={{ alignItems: "start" }}>
+      {renders.map((r, ri) => (
+        <details key={r.id} className="shoot-details" open={ri === renders.length - 1 && !scheduled}>
+        <FoldHead title={`${ri === renders.length - 1 ? "편집 결과" : "이전 편집"} · ${r.totalSec}초${ri === renders.length - 1 && scheduled ? " · 예약함" : ""}`} note="영상 보기·예약은 펼치세요" />
+        <section className="grid g2" style={{ alignItems: "start" }}>
           <div className="card">
             <h2>편집 결과 · {r.totalSec}초</h2>
             <video src={`/api/media/${r.id}`} controls playsInline style={{ maxHeight: 480 }} />
@@ -229,14 +247,16 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
             <SubmitButton pendingText="예약하는 중…">예약하기</SubmitButton>
           </form>
         </section>
+        </details>
       ))}
 
       {posts.length > 0 && (
-        <section className="card">
+        <section id="posts" className="card">
           <div className="row between">
             <h2>예약 현황</h2>
-            {user.ig && <form action={runTickNowAction}><button className="btn" type="submit">지금 상태 확인</button></form>}
+            {user.ig && <form action={runTickNowAction}><input type="hidden" name="planItemId" value={item.id} /><SubmitButton className="btn" pendingText="확인하는 중…">지금 상태 확인</SubmitButton></form>}
           </div>
+          {sp.tick && <div className="note small" role="status">✓ {sp.tick}</div>}
           <table>
             <thead><tr><th>게시 시각</th><th>상태</th><th>기록</th><th /></tr></thead>
             <tbody>
