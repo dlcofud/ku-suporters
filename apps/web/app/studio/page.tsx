@@ -8,7 +8,7 @@ import { ClipUploader } from "@/components/ClipUploader";
 import { ShootForm } from "@/components/ShootForm";
 import { captionAction, saveCaptionAction, uploadClipsAction, renderAction, scheduleAction, runTickNowAction, cancelPostAction, applySuggestionAction } from "@/lib/actions";
 import { CardStudio } from "@/components/CardStudio";
-import { PhotoStudio } from "@/components/PhotoStudio";
+import { PostStudio } from "@/components/PostStudio";
 import { BlogStudio } from "@/components/BlogStudio";
 import { imgPath } from "@/lib/publicUrl";
 import { CopyButton } from "@/components/CopyButton";
@@ -129,10 +129,23 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
           />
         )}
         {fmt === "post" && (
-          <PhotoStudio
+          <PostStudio
             planItemId={item.id}
             aiLabel={aiLabel}
-            initial={{ photos: urls(item.photo?.photoKeys), style: item.photo?.style ?? "dump", caption: item.caption ?? "", experience: item.idea ?? "" }}
+            handle={user.ig?.username ? `@${user.ig.username}` : undefined}
+            initial={{
+              mode: item.photo?.mode ?? "photo",
+              photos: urls(item.photo?.photoKeys),
+              pick: item.photo?.pick ?? 0,
+              headline: item.photo?.headline ?? "",
+              sub: item.photo?.sub ?? "",
+              body: item.photo?.body ?? "",
+              position: item.photo?.position ?? "bottom",
+              themeId: item.photo?.themeId ?? "paper",
+              image: item.photo?.imageKey ? { key: item.photo.imageKey, url: imgPath(item.photo.imageKey) } : undefined,
+              caption: item.caption ?? "",
+              experience: item.idea ?? "",
+            }}
             schedule={schedule}
           />
         )}

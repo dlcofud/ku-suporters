@@ -7,42 +7,53 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
-const styleOf = (v: unknown) => (content.PHOTO_STYLES.some((s) => s.id === v) ? v : "dump") as content.PhotoStyle;
+const modeOf = (v: unknown): content.PostMode => (v === "card" ? "card" : "photo");
+const posOf = (v: unknown): content.OverlayPos => (v === "top" || v === "center" ? v : "bottom");
+const MAX_CANDIDATES = 6;
 
-/** 사진 순서 고르기 + 캡션: {planItemId, style, experience, photoKeys} */
+/** 게시물(한 장) 문구·캡션 만들기: {planItemId, mode, experience, photoKeys} */
 export async function POST(req: Request) {
   const b = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const ctx = await feedCtx(str(b.planItemId, 40));
   if (ctx instanceof Response) return ctx;
   const { user, act, item } = ctx;
-  const style = styleOf(b.style);
-  const experience = str(b.experience, 1000);
-  const keys = ownKeys(b.photoKeys, user.id, item.id, content.CAROUSEL_MAX);
-  if (!keys.length) return Response.json({ error: "사진을 먼저 올려 주세요" }, { status: 400 });
-  const images = await imagesFor(keys, content.CAROUSEL_MAX);
-  const brief = briefFor(act, item, item.product ?? "", experience);
+  const mode = modeOf(b.mode);
+  const experience = str(b.experience, 1500);
+  const keys = ownKeys(b.photoKeys, user.id, item.id, MAX_CANDIDATES);
+  if (mode === "photo" && !keys.length) return Response.json({ error: "사진을 먼저 올려 주세요" }, { status: 400 });
+  const images = await imagesFor(keys, MAX_CANDIDATES);
+  const brief = briefFor(act, item, item.product ?? act.name.split(" ")[0] ?? "", experience);
   const tags = hashtagsFor(act, item);
-  const r = await withCredits(user.id, "content_draft", (llm) => content.photoPostAI(llm, brief, style, experience, tags, images), () => ({
-    order: keys.map((_, i) => i),
-    notes: [],
-    caption: `${experience || "[여기에 내 경험 한 줄을 직접 써 주세요]"}\n\n${tags.map((t) => `#${t}`).join(" ")}`,
-    question: [...experience].length < 6 ? "이 사진들을 찍을 때 어떤 일이 있었는지 한두 문장만 알려 주세요." : "",
-  }));
-  const ordered = r.value.order.map((i) => keys[i]!).filter(Boolean);
-  item.photo = { photoKeys: ordered, style, at: new Date().toISOString() };
+  const r = await withCredits(user.id, "content_draft", (llm) => content.postAI(llm, brief, mode, experience, tags, images), () => ({ ...content.fallbackPost(brief, mode, experience, tags), question: "" }));
+  const { question, why, caption, ...plan } = r.value;
+  item.photo = { mode, photoKeys: keys, pick: plan.pick, headline: plan.headline, sub: plan.sub, body: plan.body, position: plan.position, themeId: item.photo?.themeId ?? "paper", at: new Date().toISOString() };
   item.idea = experience || item.idea;
-  item.caption = r.value.caption;
+  item.caption = caption;
   await repo.saveActivity(act);
-  return Response.json({ ok: true, source: r.source, note: r.note, order: ordered, notes: r.value.notes, caption: r.value.caption, question: r.value.question });
+  return Response.json({ ok: true, source: r.source, note: r.note, plan: { ...plan, caption }, why, question, checks: content.postChecks({ ...plan, caption }) });
 }
 
-/** 순서·캡션 저장: {planItemId, photoKeys, style, caption} */
+/** 고친 문구·만든 이미지 저장: {planItemId, mode, photoKeys, pick, headline, sub, body, position, themeId, imageKey, caption} */
 export async function PUT(req: Request) {
   const b = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const ctx = await feedCtx(str(b.planItemId, 40));
   if (ctx instanceof Response) return ctx;
   const { user, act, item } = ctx;
-  item.photo = { photoKeys: ownKeys(b.photoKeys, user.id, item.id, content.CAROUSEL_MAX), style: styleOf(b.style), at: new Date().toISOString() };
+  const keys = ownKeys(b.photoKeys, user.id, item.id, MAX_CANDIDATES);
+  const [imageKey] = ownKeys([b.imageKey], user.id, item.id, 1);
+  const pick = Number(b.pick);
+  item.photo = {
+    mode: modeOf(b.mode),
+    photoKeys: keys,
+    pick: Number.isInteger(pick) && pick >= 0 && pick < keys.length ? pick : 0,
+    headline: str(b.headline, 40),
+    sub: str(b.sub, 40),
+    body: str(b.body, 200),
+    position: posOf(b.position),
+    themeId: content.CARD_THEMES.some((t) => t.id === b.themeId) ? String(b.themeId) : "paper",
+    ...(imageKey ? { imageKey } : {}),
+    at: new Date().toISOString(),
+  };
   if (typeof b.caption === "string") item.caption = str(b.caption, 2200);
   await repo.saveActivity(act);
   return Response.json({ ok: true });

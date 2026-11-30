@@ -9,7 +9,7 @@
  */
 
 import type { ContentFormat, ISODate } from "../shared.js";
-import type { CardDeck, PhotoStyle } from "../content/feed.js";
+import type { CardDeck, PostMode, OverlayPos } from "../content/feed.js";
 import type { BlogDraft, BlogMission } from "../content/blog.js";
 import { addDays, diffDays, FORMAT_LABEL } from "../shared.js";
 
@@ -39,7 +39,7 @@ export interface PlanItem {
   shoot?: ShootMemo;
   /** 카드뉴스: 장별 문구·테마·만든 이미지 */
   card?: CardMemo;
-  /** 사진 게시물: 올린 사진 순서 */
+  /** 게시물(한 장): 사진 + 문구 또는 카드 한 장 */
   photo?: PhotoMemo;
   /** 블로그 원고 */
   blog?: BlogMemo;
@@ -57,9 +57,18 @@ export interface CardMemo {
 }
 
 export interface PhotoMemo {
-  /** 올린 순서대로 (4:5로 잘라 저장한 JPEG) */
+  mode: PostMode;
+  /** 후보 사진 (4:5로 잘라 저장한 JPEG) */
   photoKeys: string[];
-  style: PhotoStyle;
+  /** 고른 사진 번호 */
+  pick: number;
+  headline: string;
+  sub: string;
+  body: string;
+  position: OverlayPos;
+  themeId: string;
+  /** 문구까지 얹어 만든 게시 이미지 (1080×1350 JPEG) */
+  imageKey?: string;
   at: string;
 }
 
@@ -145,7 +154,7 @@ const IDEAS: Record<Exclude<ContentFormat, "check">, { title: string; purpose: s
   post: [
     { title: "언박싱·첫인상 기록", purpose: "일상 게시물로 계정 분위기를 만들어요." },
     { title: "직접 찍은 사진 기록", purpose: "직접 찍은 사진이 핵심이에요. AI 티를 줄여 줘요." },
-    { title: "이번 주 활동 포토덤프", purpose: "꾸미지 않은 사진 여러 장으로 친근한 계정 분위기를 만들어요." },
+    { title: "오늘의 한 장", purpose: "인상적인 사진 한 장에 짧은 문구를 얹고, 이야기는 캡션에 풀어요." },
   ],
   blog: [
     { title: "제품 써 본 솔직 후기", purpose: "검색으로 오래 읽히는 글이에요. 직접 찍은 사진과 실제 경험이 노출에 가장 중요해요." },

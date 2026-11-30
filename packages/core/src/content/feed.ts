@@ -1,5 +1,5 @@
 /**
- * 피드 게시물: 카드뉴스(여러 장 이미지) · 사진 게시물(내 사진 + 캡션).
+ * 피드 게시물: 카드뉴스(여러 장 이미지) · 게시물(한 장: 사진 + 짧은 문구, 또는 카드 한 장 — 설명은 캡션).
  *
  * 조사해서 정한 기준 (2026)
  * - 크기: 1080×1350(4:5). 인스타 앱은 3:4도 받지만, 자동 게시 API는 4:5~1.91:1 이미지만 받는다.
@@ -248,98 +248,161 @@ export async function cardDeckAI(llm: LLMClient, brief: ContentBrief, r: CardReq
 }
 
 /* ------------------------------------------------------------------ */
-/* 사진 게시물                                                          */
+/* 게시물 (한 장): 인상적인 사진 + 짧은 문구, 또는 카드 한 장. 자세한 설명은 캡션에 */
 /* ------------------------------------------------------------------ */
+/*
+ * 근거
+ * - 사진 위 문구(텍스트 오버레이)는 크기·위치가 중요하다. Journal of Marketing(2025) "Standing Out While Fitting In":
+ *   움직임이 있는 사진은 문구가 중간 크기일 때 반응이 가장 높고(인스타 약 11%, 트위터 약 24%), 이미지의 40% 이상이면 오히려 문구 없는 것보다 낮다.
+ *   가운데보다 가장자리에 둘 때 낫다. 정적인 사진은 크기 효과가 뚜렷하지 않다.
+ * - Journal of Marketing Research(2026) "When Words Meet Visuals": 그림보다 글자 비중이 큰 게시물은 좋아요·댓글이 적다.
+ * - 1천만 게시물 분석(arXiv 2301.06815): 좋아요는 주로 사진이, 댓글은 주로 캡션이 끈다.
+ * - 캡션은 "더 보기" 전 약 125자(영문 기준)만 보인다 → 첫 줄에 핵심, 자세한 설명은 아래.
+ * → 사진 위 문구는 짧게(16자 안팎, 이미지의 10~25%), 위·아래 가장자리에. 설명은 캡션으로.
+ */
 
-export type PhotoStyle = "dump" | "story" | "single";
+export type PostMode = "photo" | "card";
+export type OverlayPos = "top" | "bottom" | "center";
 
-export const PHOTO_STYLES: { id: PhotoStyle; name: string; desc: string; tip: string }[] = [
-  { id: "dump", name: "포토덤프", desc: "꾸미지 않은 일상 사진 여러 장", tip: "잘 나온 컷 위주로, 피식 웃게 되는 컷을 1~2장 섞으면 완성도가 올라가요." },
-  { id: "story", name: "순서대로 기록", desc: "과정·하루를 시간 순서로", tip: "첫 장은 결과나 가장 눈에 띄는 장면, 그다음부터 시간 순서로." },
-  { id: "single", name: "한 장 집중", desc: "제일 잘 나온 사진 한 장", tip: "한 장일수록 캡션 첫 줄이 중요해요." },
+export const POST_MODES: { id: PostMode; name: string; desc: string }[] = [
+  { id: "photo", name: "사진 + 문구", desc: "인상적인 사진 한 장 위에 짧은 문구. 설명은 캡션에" },
+  { id: "card", name: "카드 한 장", desc: "글씨 중심 카드 한 장. 설명은 캡션에" },
 ];
 
-export interface PhotoPostPlan {
-  /** 올릴 순서 (사진 번호) */
-  order: number[];
+/** 사진 위 문구 최대 글자 수 (이미지의 10~25%를 넘지 않게) */
+export const HEADLINE_MAX = 16;
+export const SUB_MAX = 24;
+/** 카드 한 장 본문 */
+export const SINGLE_BODY_MAX = 80;
+
+export interface PostPlan {
+  mode: PostMode;
+  /** 후보 사진 중 고른 번호 (사진 모드) */
+  pick: number;
+  headline: string;
+  sub: string;
+  /** 카드 한 장 본문 */
+  body: string;
+  position: OverlayPos;
   caption: string;
-  /** 사진마다 한 줄 메모 (왜 그 자리인지) */
-  notes: string[];
+  /** 왜 이 사진인지 한 줄 */
+  why: string;
 }
 
-const PHOTO_SCHEMA = {
+export function postChecks(p: Pick<PostPlan, "mode" | "headline" | "sub" | "body" | "caption">): string[] {
+  const out: string[] = [];
+  const h = [...p.headline].length;
+  if (p.mode === "photo" && h > HEADLINE_MAX) out.push(`사진 위 문구가 ${h}자예요. 글자가 사진을 많이 가리면 반응이 떨어져요 (${HEADLINE_MAX}자 안 추천).`);
+  if (p.mode === "photo" && [...p.sub].length > SUB_MAX) out.push(`작은 문구는 ${SUB_MAX}자 안이 좋아요.`);
+  if (p.mode === "card" && [...p.body].length > SINGLE_BODY_MAX) out.push(`카드 본문이 길어요. 자세한 설명은 캡션으로 옮겨 보세요 (${SINGLE_BODY_MAX}자 안).`);
+  const first = p.caption.split("\n")[0] ?? "";
+  if ([...first].length > 40) out.push("캡션 첫 줄이 길어요. '더 보기' 전에 보이는 첫 줄에 핵심만 넣어 보세요.");
+  if (p.caption.split("\n").filter((l) => l.trim()).length < 3) out.push("캡션에 자세한 설명(2~5줄)을 더하면 댓글이 늘어요.");
+  return out;
+}
+
+const POST_SCHEMA = {
   type: "object",
   additionalProperties: false,
   properties: {
-    order: { type: "array", items: { type: "integer" } },
-    notes: { type: "array", items: { type: "string" } },
+    pick: { type: "integer" },
+    why: { type: "string" },
+    headline: { type: "string" },
+    sub: { type: "string" },
+    body: { type: "string" },
+    position: { type: "string", enum: ["top", "bottom", "center"] },
     caption: { type: "string" },
     question: { type: "string" },
   },
-  required: ["order", "notes", "caption", "question"],
+  required: ["pick", "why", "headline", "sub", "body", "position", "caption", "question"],
 } as const;
 
-export function buildPhotoPrompt(brief: ContentBrief, style: PhotoStyle, experience: string, hashtags: string[], count: number): { system: string; user: string } {
-  const st = PHOTO_STYLES.find((x) => x.id === style) ?? PHOTO_STYLES[0]!;
+export function buildPostPrompt(brief: ContentBrief, mode: PostMode, experience: string, hashtags: string[], count: number): { system: string; user: string } {
   const system = [
-    "당신은 대학생 서포터즈의 인스타그램 사진 게시물을 같이 고르는 에디터입니다. JSON으로만 답합니다.",
-    `사진 ${count}장을 봅니다 (0번부터). 스타일: ${st.name} — ${st.desc}. ${st.tip}`,
-    "- order: 올릴 순서로 사진 번호를 나열 (모든 번호를 한 번씩). 첫 장은 피드에서 멈추게 할 사진.",
-    "- notes: order 순서대로 사진마다 왜 그 자리인지 15자 안팎 한 줄.",
-    "- caption: 사용자가 말한 경험만 재료로. 첫 줄은 사람들이 검색할 만한 자연스러운 문장(제품·주제어 포함), 그다음 1~3줄 경험, 마지막 줄 해시태그(주어진 것 + 새로 2개까지). 사진에 보이는 것은 써도 되지만 숫자·가격·사람 이름은 지어내지 마세요.",
-    "- 경험이 너무 짧아 캡션을 쓰기 어려우면 question에 물어볼 것 하나, 충분하면 빈 문자열.",
+    "당신은 대학생 서포터즈의 인스타그램 한 장 게시물을 같이 만드는 에디터입니다. JSON으로만 답합니다.",
+    mode === "photo"
+      ? [
+          `- 사진 ${count}장(0번부터) 중 피드에서 가장 눈길을 끌 사진 하나를 pick으로 고르고, why에 이유를 15자 안팎으로.`,
+          `- headline: 사진 위에 얹을 짧은 문구 ${HEADLINE_MAX}자 이내. 사진을 설명하지 말고 궁금하게 하거나 한마디로 정리. 글자가 사진을 가리면 반응이 떨어지므로 짧게.`,
+          `- sub: 작은 보조 문구 ${SUB_MAX}자 이내 (없어도 됨).`,
+          "- position: 사진의 주인공(얼굴·제품)을 가리지 않는 쪽. 위가 비어 있으면 top, 아래가 비어 있으면 bottom. center는 단색 배경처럼 정적인 사진에서만.",
+          "- body는 빈 문자열.",
+        ].join("\n")
+      : [
+          "- pick은 -1(사진을 쓰면 0). why는 빈 문자열.",
+          `- headline: 카드 제목 20자 이내. body: 카드에 넣을 핵심 1~3줄 (${SINGLE_BODY_MAX}자 이내). 자세한 건 캡션으로.`,
+          "- position은 center.",
+        ].join("\n"),
+    "- caption: 첫 줄은 '더 보기' 전에 보이는 핵심 한 문장(40자 안, 사람들이 검색할 만한 주제어 포함). 한 줄 띄우고 자세한 설명 3~6줄(사용자 경험·정보를 구체적으로). 마지막에 대화를 여는 질문 한 줄, 그리고 해시태그(주어진 것 + 새로 2개까지).",
+    "- 재료는 사용자가 준 경험·메모와 사진에 보이는 것뿐. 말하지 않은 숫자·가격·사람·후기를 지어내지 마세요. 광고처럼 과장하지 말고 친구에게 말하듯.",
+    "- 재료가 너무 적으면 question에 물어볼 것 하나, 충분하면 빈 문자열.",
   ].join("\n");
   const user = JSON.stringify(
-    { 활동: brief.activityName, 콘텐츠제목: brief.title, 제품또는주제: brief.product, 사용자경험: experience, 해시태그: hashtags.map((h) => (h.startsWith("#") ? h : `#${h}`)).join(" ") },
+    { 활동: brief.activityName, 콘텐츠제목: brief.title, 목적: brief.purpose, 제품또는주제: brief.product, 경험과메모: experience, 해시태그: hashtags.map((h) => (h.startsWith("#") ? h : `#${h}`)).join(" ") },
     null,
     1,
   );
   return { system, user };
 }
 
-export function normalizePhotoPlan(raw: unknown, count: number): (PhotoPostPlan & { question: string }) | undefined {
+export function normalizePost(raw: unknown, mode: PostMode, count: number): (PostPlan & { question: string }) | undefined {
   const o = (raw ?? {}) as Record<string, unknown>;
-  const order: number[] = [];
-  for (const v of Array.isArray(o.order) ? o.order : []) {
-    const n = Number(v);
-    if (Number.isInteger(n) && n >= 0 && n < count && !order.includes(n)) order.push(n);
-  }
-  for (let i = 0; i < count; i++) if (!order.includes(i)) order.push(i);
   const caption = typeof o.caption === "string" ? o.caption.trim().slice(0, 2200) : "";
-  if (!caption) return undefined;
-  const notes = (Array.isArray(o.notes) ? o.notes : []).map((n) => clip(n, 40)).slice(0, count);
-  return { order, notes, caption, question: clip(o.question, 300) };
+  const headline = clip(o.headline, 40);
+  if (!caption || !headline) return undefined;
+  const pk = Number(o.pick);
+  const pos = o.position === "top" || o.position === "bottom" || o.position === "center" ? o.position : "bottom";
+  return {
+    mode,
+    pick: Number.isInteger(pk) && pk >= 0 && pk < count ? pk : 0,
+    headline,
+    sub: mode === "photo" ? clip(o.sub, 40) : "",
+    body: mode === "card" ? (typeof o.body === "string" ? o.body.trim().slice(0, 200) : "") : "",
+    position: mode === "card" ? "center" : pos,
+    caption,
+    why: clip(o.why, 40),
+    question: clip(o.question, 300),
+  };
 }
 
-export async function photoPostAI(
+export function fallbackPost(brief: ContentBrief, mode: PostMode, experience: string, hashtags: string[]): PostPlan {
+  const tags = hashtags.map((h) => (h.startsWith("#") ? h : `#${h}`)).join(" ");
+  const exp = experience.trim();
+  return {
+    mode,
+    pick: 0,
+    headline: (brief.product ? `${brief.product}, 써 봤어요` : brief.title).slice(0, HEADLINE_MAX),
+    sub: "",
+    body: mode === "card" ? exp.split("\n")[0]?.slice(0, SINGLE_BODY_MAX) || "[핵심 한두 줄을 직접 적어 주세요]" : "",
+    position: mode === "card" ? "center" : "bottom",
+    caption: `${brief.product ? `${brief.product} 써 본 이야기` : brief.title}\n\n${exp || "[여기에 내 경험을 몇 줄 직접 써 주세요]"}\n\n여러분은 어떻게 쓰고 있나요?\n\n${tags}`.trim(),
+    why: "",
+  };
+}
+
+export async function postAI(
   llm: LLMClient,
   brief: ContentBrief,
-  style: PhotoStyle,
+  mode: PostMode,
   experience: string,
   hashtags: string[],
   images: LLMImage[],
-): Promise<AiResult<PhotoPostPlan & { question: string }>> {
-  const count = images.length;
+): Promise<AiResult<PostPlan & { question: string }>> {
   const tags = hashtags.map((h) => (h.startsWith("#") ? h : `#${h}`)).join(" ");
-  const fallback = (note: string, usage = { inputTokens: 0, outputTokens: 0 }): AiResult<PhotoPostPlan & { question: string }> => ({
-    value: {
-      order: [...Array(count).keys()],
-      notes: [],
-      caption: `${experience.trim() || "[여기에 내 경험 한 줄을 직접 써 주세요]"}\n\n${tags}`.trim(),
-      question: [...experience.trim()].length < 6 ? "캡션은 실제 경험으로만 써요. 이 사진들을 찍을 때 어떤 일이 있었는지 한두 문장만 알려 주세요." : "",
-    },
+  const fallback = (note: string, usage = { inputTokens: 0, outputTokens: 0 }): AiResult<PostPlan & { question: string }> => ({
+    value: { ...fallbackPost(brief, mode, experience, hashtags), question: [...experience.trim()].length < 6 ? "캡션은 실제 경험으로만 써요. 이 사진(주제)에 얽힌 일을 한두 문장 알려 주세요." : "" },
     source: "rules",
     usage,
     tier: llm.tier,
     note,
   });
-  if (!count) return fallback("사진을 먼저 올려 주세요.");
-  const { system, user } = buildPhotoPrompt(brief, style, experience, hashtags, count);
+  if (mode === "photo" && !images.length) return fallback("사진을 먼저 올려 주세요.");
+  const { system, user } = buildPostPrompt(brief, mode, experience, hashtags, images.length);
   let res;
   try {
-    res = await llm.complete({ system, user, images, maxOutputTokens: 1000, json: true, schema: PHOTO_SCHEMA as unknown as Record<string, unknown> });
+    res = await llm.complete({ system, user, images: images.slice(0, 6), maxOutputTokens: 1000, json: true, schema: POST_SCHEMA as unknown as Record<string, unknown> });
   } catch {
-    return fallback("AI에 연결하지 못해 올린 순서 그대로 두고 기본 캡션을 드렸어요.");
+    return fallback("AI에 연결하지 못해 기본 문구를 드렸어요.");
   }
   const usage = { inputTokens: res.inputTokens, outputTokens: res.outputTokens };
   let raw: unknown;
@@ -348,10 +411,10 @@ export async function photoPostAI(
   } catch {
     raw = undefined;
   }
-  const plan = normalizePhotoPlan(raw, count);
-  if (!plan) return fallback("AI 답이 비어 기본 캡션을 드렸어요.", usage);
-  const made = inventedNumbers(plan.caption, [experience, brief.title, brief.product, brief.activityName, tags]);
-  if (made.length) return fallback(`AI가 내가 말하지 않은 숫자(${made.slice(0, 3).join(", ")})를 넣어서 기본 캡션을 드렸어요.`, usage);
+  const plan = normalizePost(raw, mode, images.length);
+  if (!plan) return fallback("AI 답이 비어 기본 문구를 드렸어요.", usage);
+  const made = inventedNumbers([plan.headline, plan.sub, plan.body, plan.caption].join("\n"), [experience, brief.title, brief.product, brief.activityName, brief.purpose, tags]);
+  if (made.length) return fallback(`AI가 내가 말하지 않은 숫자(${made.slice(0, 3).join(", ")})를 넣어서 기본 문구를 드렸어요.`, usage);
   if (tags && !plan.caption.includes(tags.split(" ")[0]!)) plan.caption = `${plan.caption}\n\n${tags}`;
   return { value: plan, source: "ai", usage, tier: llm.tier };
 }
