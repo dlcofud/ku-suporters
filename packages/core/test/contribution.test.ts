@@ -23,20 +23,20 @@ describe("contribution", () => {
     expect(validateForSubmit(c).length).toBeGreaterThanOrEqual(3);
   });
 
-  it("합격자 보상은 10 + 20 + 20, 불합격자는 증빙 보상 없음", () => {
-    expect(computeReward(ready()).total).toBe(50);
-    expect(computeReward(ready("fail")).total).toBe(30);
+  it("합격자 보상은 5 + 10 + 10, 불합격자는 증빙 보상 없음", () => {
+    expect(computeReward(ready()).total).toBe(25);
+    expect(computeReward(ready("fail")).total).toBe(15);
   });
 
   it("제출하면 지급 예정, 승인하면 확정되고 증빙은 삭제 대상", async () => {
     const l = new CreditLedger(new MemoryCreditStore());
     let c = await submit(ready(), l, t);
-    expect(await l.balance("u1")).toMatchObject({ posted: 0, incoming: 50 });
+    expect(await l.balance("u1")).toMatchObject({ posted: 0, incoming: 25 });
     c = startReview(c, "admin", t);
     c = await decide(c, { reviewerId: "admin", checks: passChecks, decision: "approve" }, l, t);
     expect(c.status).toBe("approved");
     expect(c.proofUploadRef).toBeUndefined();
-    expect(await l.balance("u1")).toMatchObject({ posted: 50, incoming: 0 });
+    expect(await l.balance("u1")).toMatchObject({ posted: 25, incoming: 0 });
   });
 
   it("검수 항목이 빠지면 승인할 수 없고, 반려하면 보상이 취소된다", async () => {
@@ -52,7 +52,7 @@ describe("contribution", () => {
     const l = new CreditLedger(new MemoryCreditStore());
     await submit(ready(), l, t);
     await submit({ ...ready(), id: "c2" }, l, t);
-    expect((await l.balance("u1")).incoming).toBe(50);
+    expect((await l.balance("u1")).incoming).toBe(25);
   });
 
   it("검수 중 철회하면 데이터를 비우고 지급 예정 보상을 취소한다", async () => {

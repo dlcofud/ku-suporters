@@ -35,7 +35,7 @@
 
 ## credits — 크레딧
 - **주요 함수:** `CreditLedger.grantSignupBonus` · `hold` → `settle` / `release` · `confirmPending` / `voidPending`
-- **정책:** `CREDIT_POLICY` — 가입 50, 기여 보상(연결 10 / 증빙 20 / 구조화 20), 1크레딧 = 입력 1,000토큰(출력은 4배 가중)
+- **정책:** `CREDIT_POLICY` — 가입 50, 기여 보상(연결 5 / 증빙 10 / 구조화 10 / 후기 10), 1크레딧 = 입력 1,000토큰(출력은 4배 가중)
 - **규칙:** 규칙만으로 끝난 작업은 0 크레딧. 같은 `idempotencyKey`로 두 번 차감되지 않음.
 - **저장소:** `CreditStore` 인터페이스 — `MemoryCreditStore`(core), `SupabaseCreditStore`(`apps/web/lib/repo.ts`)
 - **다음 할 일:** 구독 요금제, 초대 보상
