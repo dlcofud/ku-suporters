@@ -56,6 +56,7 @@ export async function signup(formData: FormData) {
   const pwCheck = auth.validatePassword(pw, loginId);
   if (!pwCheck.ok) back("/", (pwCheck as { error: string }).error, keep);
   if (pw !== String(formData.get("password2") || "")) back("/", "비밀번호 확인이 달라요. 같은 비밀번호를 두 번 넣어 주세요.", keep);
+  if (formData.get("privacyAgree") !== "on") back("/", "개인정보 수집·이용에 동의해야 가입할 수 있어요.", keep);
   const nickname = String(formData.get("nickname") || "").trim().slice(0, 20) || loginId;
   let userId: string;
   try {

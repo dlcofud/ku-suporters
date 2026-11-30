@@ -5,6 +5,7 @@ import { repo, todayISO } from "@/lib/repo";
 import { signup } from "@/lib/actions";
 import { shared, credits } from "@supportlab/core";
 import { SubmitButton } from "@/components/Pending";
+import { PrivacyConsent } from "@/components/PrivacyConsent";
 import { fmtLabel, dday } from "@/lib/format";
 import { StartScreen } from "@/components/StartScreen";
 import { summarize, allItems, clashDays, itemTarget, goHref, type OverviewItem, type ActSummary } from "@/lib/overview";
@@ -277,6 +278,8 @@ function Landing({ error, id, nick }: { error?: string; id?: string; nick?: stri
             <span className="lbl">닉네임 <span className="small muted" style={{ fontWeight: 400 }}>(선택 · 화면에 보이는 이름)</span></span>
             <input type="text" name="nickname" defaultValue={nick} maxLength={20} placeholder="예: 채령" />
           </label>
+          {/* 개인정보 수집·이용 동의 (필수): 브라우저와 서버(signup) 양쪽에서 확인한다 */}
+          <PrivacyConsent />
           <SubmitButton pendingText="가입하는 중…">무료 크레딧 받고 시작하기</SubmitButton>
           <p className="small" style={{ margin: 0 }}>이미 계정이 있나요? <Link href="/login"><b>로그인</b></Link></p>
         </form>
