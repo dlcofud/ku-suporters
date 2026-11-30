@@ -125,6 +125,7 @@ async function Overview({ acts, day, start }: { acts: Awaited<ReturnType<typeof 
               <span><i className="dot k-reels" />릴스</span>
               <span><i className="dot k-cardnews" />카드뉴스</span>
               <span><i className="dot k-post" />게시물</span>
+              <span><i className="dot k-blog" />블로그</span>
               <span><i className="dot k-check" />점검</span>
               <span><i className="who" style={{ marginLeft: 0 }}>이름</i>어느 서포터즈인지</span>
             </div>

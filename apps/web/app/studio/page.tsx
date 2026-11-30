@@ -6,7 +6,11 @@ import { GuideVideo } from "@/components/GuideVideo";
 import { ShootMode } from "@/components/ShootMode";
 import { ClipUploader } from "@/components/ClipUploader";
 import { ShootForm } from "@/components/ShootForm";
-import { captionAction, saveCaptionAction, uploadClipsAction, renderAction, scheduleAction, runTickNowAction, cancelPostAction } from "@/lib/actions";
+import { captionAction, saveCaptionAction, uploadClipsAction, renderAction, scheduleAction, runTickNowAction, cancelPostAction, applySuggestionAction } from "@/lib/actions";
+import { CardStudio } from "@/components/CardStudio";
+import { PhotoStudio } from "@/components/PhotoStudio";
+import { BlogStudio } from "@/components/BlogStudio";
+import { imgPath } from "@/lib/publicUrl";
 import { CopyButton } from "@/components/CopyButton";
 import { llmStatus } from "@/lib/llm";
 import { content, trends } from "@supportlab/core";
@@ -29,7 +33,7 @@ function FoldHead({ title, note }: { title: string; note?: string }) {
 
 export const maxDuration = 60; // 영상 편집에 시간이 걸린다
 
-export default async function StudioPage({ searchParams }: { searchParams: Promise<{ item?: string; error?: string; made?: string; note?: string; cap?: string; ask?: string; saved?: string; tick?: string }> }) {
+export default async function StudioPage({ searchParams }: { searchParams: Promise<{ item?: string; error?: string; made?: string; note?: string; cap?: string; ask?: string; saved?: string; tick?: string; scheduled?: string }> }) {
   const user = await requireUser();
   const sp = await searchParams;
   const act = await currentActivity(user.id);
@@ -51,9 +55,8 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
   const stepNow = renders.length ? 3 : match?.matches.some((m) => m.clip) ? 2 : scenes ? 1 : 0;
   const shotDone = !!renders.length || !!match?.ready; // 모든 장면을 올렸거나 이미 편집했으면 촬영 단계는 지나감
   const scheduled = posts.some((p) => p.status !== "canceled");
-  // key: 다른 게시물로 바꾸면 화면 전체를 새로 그려, 앞 게시물에 입력하던 값이 남지 않게 한다
-  return (
-    <Fragment key={item.id}>
+  const headSection = (
+    <>
       <header>
         <span className="eyebrow">콘텐츠 만들기</span>
         <h1>{md(item.date)} {fmtLabel(item.format)} · {item.title}</h1>
@@ -64,6 +67,95 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
           <Link key={c.id} href={`/studio?item=${c.id}`} className={c.id === item.id ? "btn pri" : "btn"}>{md(c.date)} {fmtLabel(c.format)}</Link>
         ))}
       </nav>
+
+      <form action={applySuggestionAction} className="row small fmt-switch">
+        <input type="hidden" name="itemId" value={item.id} />
+        <input type="hidden" name="back" value="studio" />
+        <span className="muted">이 날 형식</span>
+        {(["reels", "cardnews", "post", "blog"] as const).map((f) => (
+          <button key={f} type="submit" name="to" value={f} className={`fmt-pill ${item.format === f ? "on" : ""}`} disabled={item.format === f} aria-pressed={item.format === f}>{fmtLabel(f)}</button>
+        ))}
+      </form>
+      {sp.scheduled && <div className="note small" role="status">✓ 예약했어요. 아래 예약 현황에서 확인할 수 있어요.</div>}
+    </>
+  );
+  const postsSection = (
+    <>
+      {posts.length > 0 && (
+        <section id="posts" className="card">
+          <div className="row between">
+            <h2>예약 현황</h2>
+            {user.ig && <form action={runTickNowAction}><input type="hidden" name="planItemId" value={item.id} /><SubmitButton className="btn" pendingText="확인하는 중…">지금 상태 확인</SubmitButton></form>}
+          </div>
+          {sp.tick && <div className="note small" role="status">✓ {sp.tick}</div>}
+          <table>
+            <thead><tr><th>게시 시각</th><th>상태</th><th>기록</th><th /></tr></thead>
+            <tbody>
+              {posts.map((p) => (
+                <tr key={p.id}>
+                  <td>{new Date(p.publishAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })}</td>
+                  <td><span className={`tag ${p.status === "published" ? "k-post" : p.status === "failed" ? "k-dead" : "k-reels"}`}>{STATUS[p.status]}</span></td>
+                  <td className="small muted">{p.log.map((l) => l.message).join(" → ")}</td>
+                  <td>{p.status !== "published" && p.status !== "canceled" && <form action={cancelPostAction}><input type="hidden" name="postId" value={p.id} /><button className="btn warn" type="submit">취소</button></form>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
+    </>
+  );
+  const fmt = item.format ?? "reels";
+  if (fmt === "cardnews" || fmt === "post" || fmt === "blog") {
+    const urls = (keys: string[] = []) => keys.map((k) => ({ key: k, url: imgPath(k) }));
+    const aiLabel = ai.mode === "demo" ? "AI가 연결되지 않아 기본 틀로 만들어요." : `${ai.label}가 만들어요 · 20~40초`;
+    const schedule = { defaultAt, demo: !user.ig };
+    const brand = act.name.split(" ")[0] ?? "";
+    return (
+      <Fragment key={item.id}>
+        {headSection}
+        <section className="card">
+          <p className="small muted" style={{ margin: 0 }}>{item.purpose}</p>
+        </section>
+        {fmt === "cardnews" && (
+          <CardStudio
+            planItemId={item.id}
+            title={item.title}
+            product={item.product ?? brand}
+            handle={user.ig?.username ? `@${user.ig.username}` : undefined}
+            aiLabel={aiLabel}
+            initial={{ deck: item.card?.deck, notes: item.card?.notes ?? item.idea ?? "", photos: urls(item.card?.photoKeys), images: urls(item.card?.imageKeys), caption: item.caption || item.card?.deck.caption || "" }}
+            schedule={schedule}
+          />
+        )}
+        {fmt === "post" && (
+          <PhotoStudio
+            planItemId={item.id}
+            aiLabel={aiLabel}
+            initial={{ photos: urls(item.photo?.photoKeys), style: item.photo?.style ?? "dump", caption: item.caption ?? "", experience: item.idea ?? "" }}
+            schedule={schedule}
+          />
+        )}
+        {fmt === "blog" && (
+          <BlogStudio
+            planItemId={item.id}
+            aiLabel={ai.mode === "demo" ? "AI가 연결되지 않아 빈칸이 있는 기본 틀로 만들어요." : `${ai.label}가 사진까지 보고 써요 · 30초~1분`}
+            initial={{
+              draft: item.blog?.draft,
+              mission: item.blog?.mission ?? { keyword: item.product ?? brand, ...content.BLOG_DEFAULT, adLine: content.defaultAdLine(act.name, brand) },
+              photos: urls(item.blog?.photoKeys),
+              experience: item.idea ?? "",
+            }}
+          />
+        )}
+        {fmt !== "blog" && postsSection}
+      </Fragment>
+    );
+  }
+  // key: 다른 게시물로 바꾸면 화면 전체를 새로 그려, 앞 게시물에 입력하던 값이 남지 않게 한다
+  return (
+    <Fragment key={item.id}>
+      {headSection}
 
       <section className="card">
         <div className="steps">
@@ -250,28 +342,7 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
         </details>
       ))}
 
-      {posts.length > 0 && (
-        <section id="posts" className="card">
-          <div className="row between">
-            <h2>예약 현황</h2>
-            {user.ig && <form action={runTickNowAction}><input type="hidden" name="planItemId" value={item.id} /><SubmitButton className="btn" pendingText="확인하는 중…">지금 상태 확인</SubmitButton></form>}
-          </div>
-          {sp.tick && <div className="note small" role="status">✓ {sp.tick}</div>}
-          <table>
-            <thead><tr><th>게시 시각</th><th>상태</th><th>기록</th><th /></tr></thead>
-            <tbody>
-              {posts.map((p) => (
-                <tr key={p.id}>
-                  <td>{new Date(p.publishAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })}</td>
-                  <td><span className={`tag ${p.status === "published" ? "k-post" : p.status === "failed" ? "k-dead" : "k-reels"}`}>{STATUS[p.status]}</span></td>
-                  <td className="small muted">{p.log.map((l) => l.message).join(" → ")}</td>
-                  <td>{p.status !== "published" && p.status !== "canceled" && <form action={cancelPostAction}><input type="hidden" name="postId" value={p.id} /><button className="btn warn" type="submit">취소</button></form>}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
-      )}
+      {postsSection}
     </Fragment>
   );
 }

@@ -46,7 +46,7 @@ export interface AiResult<T> {
 }
 
 const NO_USAGE: AiUsage = { inputTokens: 0, outputTokens: 0 };
-const FORMAT_KO: Record<MakeFormat, string> = { reels: "릴스(세로 영상)", cardnews: "카드뉴스", post: "사진 게시물" };
+const FORMAT_KO: Record<MakeFormat, string> = { reels: "릴스(세로 영상)", cardnews: "카드뉴스", post: "사진 게시물", blog: "네이버 블로그 글" };
 const ROLES: Scene["role"][] = ["hook", "context", "demo", "result", "cta"];
 const SHOTS: ShotType[] = ["close_up", "pov_hands", "medium", "wide", "screen", "selfie"];
 

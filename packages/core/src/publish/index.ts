@@ -11,7 +11,7 @@
  * 다른 사용자 계정에 게시하려면 Meta 앱 검수(Advanced Access)가 필요하다.
  */
 
-export type PublishMediaType = "REELS" | "IMAGE";
+export type PublishMediaType = "REELS" | "IMAGE" | "CAROUSEL";
 
 export type ScheduledStatus = "scheduled" | "container_created" | "ready" | "published" | "failed" | "canceled";
 
@@ -21,8 +21,10 @@ export interface ScheduledPost {
   igUserId: string;
   planItemId?: string;
   mediaType: PublishMediaType;
-  /** 인스타 서버가 가져갈 수 있는 공개 https 주소 (예: Supabase Storage 서명 URL) */
+  /** 인스타 서버가 가져갈 수 있는 공개 https 주소 (예: Supabase Storage 서명 URL). 캐러셀이면 첫 장 */
   mediaUrl: string;
+  /** 캐러셀(여러 장)일 때 장마다 주소 (JPEG, 2~10장) */
+  mediaUrls?: string[];
   caption: string;
   /** 릴스를 피드에도 보여줄지 */
   shareToFeed?: boolean;
@@ -41,8 +43,10 @@ export const MENTION_MAX = 20;
 /** 게시 시각보다 몇 분 먼저 컨테이너를 만들지 (영상 처리 시간 확보) */
 export const CONTAINER_LEAD_MIN = 30;
 export const MAX_ATTEMPTS = 3;
+/** 자동 게시 API의 캐러셀 최대 장수 (인스타 앱은 20장까지지만 API는 10장) */
+export const CAROUSEL_LIMIT = 10;
 
-export function validatePost(p: Pick<ScheduledPost, "caption" | "mediaUrl" | "publishAt">, now: Date): string[] {
+export function validatePost(p: Pick<ScheduledPost, "caption" | "mediaUrl" | "publishAt"> & Partial<Pick<ScheduledPost, "mediaType" | "mediaUrls">>, now: Date): string[] {
   const errors: string[] = [];
   if ([...p.caption].length > CAPTION_MAX) errors.push(`캡션은 ${CAPTION_MAX}자 이하여야 해요`);
   const tags = p.caption.match(/#[^\s#]+/g) ?? [];
@@ -50,6 +54,11 @@ export function validatePost(p: Pick<ScheduledPost, "caption" | "mediaUrl" | "pu
   const mentions = p.caption.match(/@[\w.]+/g) ?? [];
   if (mentions.length > MENTION_MAX) errors.push(`@언급은 ${MENTION_MAX}개 이하여야 해요`);
   if (!/^https:\/\//.test(p.mediaUrl)) errors.push("영상·이미지는 공개 https 주소여야 해요");
+  if (p.mediaType === "CAROUSEL") {
+    const n = p.mediaUrls?.length ?? 0;
+    if (n < 2 || n > CAROUSEL_LIMIT) errors.push(`여러 장 게시물은 2~${CAROUSEL_LIMIT}장이어야 해요 (지금 ${n}장)`);
+    if (p.mediaUrls?.some((u) => !/^https:\/\//.test(u))) errors.push("이미지는 공개 https 주소여야 해요");
+  }
   if (new Date(p.publishAt).getTime() <= now.getTime()) errors.push("게시 시각은 지금 이후여야 해요");
   if (p.caption.includes("[여기에 내 경험 한 줄을 직접 써 주세요]")) errors.push("캡션의 빈칸을 직접 채워 주세요");
   return errors;
@@ -105,6 +114,16 @@ export class GraphApiPublisher implements InstagramPublisher {
   }
 
   async createContainer(p: ScheduledPost, token: string) {
+    if (p.mediaType === "CAROUSEL") {
+      // 장마다 컨테이너를 만든 뒤 묶는다 (이미지는 JPEG만 받는다)
+      const children: string[] = [];
+      for (const url of (p.mediaUrls ?? [p.mediaUrl]).slice(0, CAROUSEL_LIMIT)) {
+        const c = await this.call<{ id: string }>("POST", `${p.igUserId}/media`, token, { image_url: url, is_carousel_item: true });
+        children.push(c.id);
+      }
+      const r = await this.call<{ id: string }>("POST", `${p.igUserId}/media`, token, { media_type: "CAROUSEL", children: children.join(","), caption: p.caption });
+      return r.id;
+    }
     const body: Record<string, unknown> =
       p.mediaType === "REELS"
         ? { media_type: "REELS", video_url: p.mediaUrl, caption: p.caption, share_to_feed: p.shareToFeed ?? true }
@@ -213,11 +232,11 @@ async function step(p: ScheduledPost, now: Date, client: InstagramPublisher, tok
     }
     case "container_created": {
       const s = await client.containerStatus(p.containerId!, token);
-      if (s === "FINISHED") return withLog(p, now, "영상 처리 완료", { status: "ready" });
+      if (s === "FINISHED") return withLog(p, now, p.mediaType === "REELS" ? "영상 처리 완료" : "이미지 처리 완료", { status: "ready" });
       if (s === "IN_PROGRESS") return p;
       if (s === "EXPIRED") return withLog(p, now, "컨테이너 만료, 다시 만듦", { status: "scheduled", containerId: undefined });
       if (s === "PUBLISHED") return withLog(p, now, "이미 게시됨", { status: "published" });
-      throw new Error("인스타 쪽 영상 처리 실패 (영상 규격을 확인하세요: 9:16, H.264/AAC, 90초 이하)");
+      throw new Error(p.mediaType === "REELS" ? "인스타 쪽 영상 처리 실패 (영상 규격을 확인하세요: 9:16, H.264/AAC, 90초 이하)" : "인스타 쪽 이미지 처리 실패 (JPEG, 4:5~1.91:1 비율인지 확인하세요)");
     }
     case "ready": {
       if (t < publishAt) return p;

@@ -9,6 +9,8 @@
  */
 
 import type { ContentFormat, ISODate } from "../shared.js";
+import type { CardDeck, PhotoStyle } from "../content/feed.js";
+import type { BlogDraft, BlogMission } from "../content/blog.js";
 import { addDays, diffDays, FORMAT_LABEL } from "../shared.js";
 
 export type PlanItemKind = "content" | "checkpoint" | "portfolio" | "final_check" | "deadline";
@@ -35,6 +37,37 @@ export interface PlanItem {
   aiTopic?: boolean;
   /** 콘텐츠 만들기에 넣은 참고 자료와 분석 (사진·영상 원본은 저장하지 않는다) */
   shoot?: ShootMemo;
+  /** 카드뉴스: 장별 문구·테마·만든 이미지 */
+  card?: CardMemo;
+  /** 사진 게시물: 올린 사진 순서 */
+  photo?: PhotoMemo;
+  /** 블로그 원고 */
+  blog?: BlogMemo;
+}
+
+export interface CardMemo {
+  deck: CardDeck;
+  /** 내가 넣은 내용 메모 (AI 재료) */
+  notes?: string;
+  /** 배경으로 쓸 내 사진 (저장소 키) */
+  photoKeys: string[];
+  /** 만든 장 이미지 (저장소 키, 1080×1350 JPEG) */
+  imageKeys: string[];
+  at: string;
+}
+
+export interface PhotoMemo {
+  /** 올린 순서대로 (4:5로 잘라 저장한 JPEG) */
+  photoKeys: string[];
+  style: PhotoStyle;
+  at: string;
+}
+
+export interface BlogMemo {
+  draft: BlogDraft;
+  mission: BlogMission;
+  photoKeys: string[];
+  at: string;
 }
 
 export interface ShootMemo {
@@ -80,7 +113,7 @@ export interface Plan {
 export interface PlanOptions {
   today: ISODate;
   deadline: ISODate;
-  /** 포맷 비율. 경향 분석 결과로 조정한다. 기본: 릴스 50%, 카드뉴스 30%, 게시물 20% */
+  /** 포맷 비율. 경향 분석 결과로 조정한다. 기본: 릴스 50%, 카드뉴스 30%, 게시물 20% (블로그는 공고에 블로그 미션이 있을 때만) */
   mix?: Partial<Record<Exclude<ContentFormat, "check">, number>>;
   minGapDays?: number;
   maxGapDays?: number;
@@ -112,12 +145,23 @@ const IDEAS: Record<Exclude<ContentFormat, "check">, { title: string; purpose: s
   post: [
     { title: "언박싱·첫인상 기록", purpose: "일상 게시물로 계정 분위기를 만들어요." },
     { title: "직접 찍은 사진 기록", purpose: "직접 찍은 사진이 핵심이에요. AI 티를 줄여 줘요." },
+    { title: "이번 주 활동 포토덤프", purpose: "꾸미지 않은 사진 여러 장으로 친근한 계정 분위기를 만들어요." },
+  ],
+  blog: [
+    { title: "제품 써 본 솔직 후기", purpose: "검색으로 오래 읽히는 글이에요. 직접 찍은 사진과 실제 경험이 노출에 가장 중요해요." },
+    { title: "활동 기록 · 이렇게 해 봤어요", purpose: "활동 과정을 사진과 함께 정리해 두면 지원서·면접 근거가 돼요." },
   ],
 };
 
+/** 공고에 블로그 미션이 보이면 블로그를 일정에 섞는다 */
+export function mixForNotice(text: string): PlanOptions["mix"] | undefined {
+  return /블로그|포스팅|blog/i.test(text) ? { reels: 0.4, cardnews: 0.25, post: 0.15, blog: 0.2 } : undefined;
+}
+
 /** 비율에 맞춰 n개의 포맷을 고르게 섞어 배치한다(가장 많이 뒤처진 포맷을 다음에 놓는 방식). */
-export function distributeFormats(n: number, mix: Record<Exclude<ContentFormat, "check">, number>): Exclude<ContentFormat, "check">[] {
-  const keys = (Object.keys(mix) as Exclude<ContentFormat, "check">[]).filter((k) => mix[k] > 0);
+export function distributeFormats(n: number, mixIn: Partial<Record<Exclude<ContentFormat, "check">, number>>): Exclude<ContentFormat, "check">[] {
+  const mix = mixIn as Record<Exclude<ContentFormat, "check">, number>;
+  const keys = (Object.keys(mix) as Exclude<ContentFormat, "check">[]).filter((k) => (mix[k] ?? 0) > 0);
   const total = keys.reduce((s, k) => s + mix[k], 0);
   const counts = Object.fromEntries(keys.map((k) => [k, 0])) as Record<string, number>;
   const out: Exclude<ContentFormat, "check">[] = [];
@@ -146,7 +190,7 @@ export function planSchedule(opts: PlanOptions): Plan {
   const minGap = opts.minGapDays ?? 2;
   const maxGap = opts.maxGapDays ?? 3;
   const maxContents = opts.maxContents ?? 10;
-  const mix = { reels: 0.5, cardnews: 0.3, post: 0.2, ...opts.mix };
+  const mix = { reels: 0.5, cardnews: 0.3, post: 0.2, blog: 0, ...opts.mix };
   const { today, deadline } = opts;
 
   const daysLeft = diffDays(today, deadline);
@@ -241,7 +285,7 @@ export function changeFormat(plan: Plan, itemId: string, format: Exclude<Content
     ...plan,
     items: plan.items.map((it) =>
       it.id === itemId && it.kind === "content"
-        ? { ...it, format, title: `${it.title} (${FORMAT_LABEL[format]}로 변경)` }
+        ? { ...it, format, title: `${it.title.replace(/ \([^()]*로 변경\)$/, "")} (${FORMAT_LABEL[format]}로 변경)` }
         : it,
     ),
   };
