@@ -4,10 +4,10 @@ import { createSessionToken, hashPassword, readSessionToken, verifyPassword } fr
 
 describe("아이디·비밀번호 규칙", () => {
   it("아이디는 소문자로 바꾸고 형식을 본다", () => {
-    expect(validateLoginId(" ChaeRyeong ")).toEqual({ ok: true, value: "chaeryeong" });
+    expect(validateLoginId(" SupportLab ")).toEqual({ ok: true, value: "supportlab" });
     expect(validateLoginId("abc").ok).toBe(false);
     expect(validateLoginId("1abcd").ok).toBe(false);
-    expect(validateLoginId("chae-ryeong").ok).toBe(false);
+    expect(validateLoginId("support-lab").ok).toBe(false);
     expect(validateLoginId("한글아이디").ok).toBe(false);
   });
   it("비밀번호는 8자 이상, 영문+숫자, 아이디를 넣지 않는다", () => {
@@ -15,7 +15,7 @@ describe("아이디·비밀번호 규칙", () => {
     expect(validatePassword("abc123").ok).toBe(false);
     expect(validatePassword("abcdefgh").ok).toBe(false);
     expect(validatePassword("12345678").ok).toBe(false);
-    expect(validatePassword("chaeryeong1", "chaeryeong").ok).toBe(false);
+    expect(validatePassword("supportlab1", "supportlab").ok).toBe(false);
   });
 });
 
@@ -68,14 +68,14 @@ describe("로그인 시도 제한", () => {
 import { parseIdList, rolesFor } from "../src/auth/index.js";
 
 describe("권한", () => {
-  const lists = { admins: parseIdList(" Chaeryeong, boss "), team: parseIdList("member1,member2\nmember3") };
+  const lists = { admins: parseIdList(" Supportlab, boss "), team: parseIdList("member1,member2\nmember3") };
   it("환경 변수 목록을 소문자로 읽는다", () => {
-    expect([...lists.admins]).toEqual(["chaeryeong", "boss"]);
+    expect([...lists.admins]).toEqual(["supportlab", "boss"]);
     expect(lists.team.size).toBe(3);
     expect(parseIdList(undefined).size).toBe(0);
   });
   it("관리자는 팀 권한도 갖고, 목록에 없거나 아이디가 없으면 권한이 없다", () => {
-    expect(rolesFor("CHAERYEONG", lists)).toEqual(["admin", "team"]);
+    expect(rolesFor("SUPPORTLAB", lists)).toEqual(["admin", "team"]);
     expect(rolesFor("member2", lists)).toEqual(["team"]);
     expect(rolesFor("someone", lists)).toEqual([]);
     expect(rolesFor(undefined, lists)).toEqual([]);

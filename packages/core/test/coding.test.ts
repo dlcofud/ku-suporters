@@ -114,7 +114,7 @@ describe("일치도", () => {
       id,
       meta: META,
       ai: { ...base, model, scores: Object.fromEntries(CODES.map((c, i) => [c, ai[i]])) as never, codedAt: "2026-11-17T00:00:00Z" },
-      human: hu && { scores: Object.fromEntries(CODES.map((c, i) => [c, hu[i]])) as never, reviewer: "채령", reviewedAt: "2026-11-17T01:00:00Z" },
+      human: hu && { scores: Object.fromEntries(CODES.map((c, i) => [c, hu[i]])) as never, reviewer: "서포트랩", reviewedAt: "2026-11-17T01:00:00Z" },
       status: hu ? "검수 완료" : "AI 초안",
       createdBy: "u1",
       createdAt: "2026-11-17T00:00:00Z",

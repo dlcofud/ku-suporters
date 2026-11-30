@@ -1,7 +1,7 @@
 import { requireUser } from "@/lib/session";
 import { repo } from "@/lib/repo";
 import { contributeAction, withdrawAction } from "@/lib/actions";
-import { contribution } from "@supportlab/core";
+import { contribution, credits } from "@supportlab/core";
 import { myMedia } from "@/lib/media";
 import { fmtLabel, md } from "@/lib/format";
 import { SubmitButton, PendingNote } from "@/components/Pending";
@@ -15,6 +15,9 @@ const STORY_GUIDE = [
   "· 사전미션·면접이 있었나요? 면접에서 어떤 질문을 받았나요?",
   "· 다음 지원자에게 하고 싶은 팁",
 ].join("\n");
+
+/** 공유 보상 (packages/core 의 CREDIT_POLICY 와 같은 값을 쓴다) */
+const R = credits.CREDIT_POLICY.contribution;
 
 const STATUS: Record<string, string> = { submitted: "검수 대기", in_review: "검수 중", approved: "승인 · 지급 완료", rejected: "반려", withdrawn: "철회됨", draft: "작성 중" };
 
@@ -53,12 +56,12 @@ export default async function ContributePage({ searchParams }: { searchParams: P
             <span className="small muted">불합격 결과도 다음 지원자에게 비교 기준이 돼요.</span>
           </fieldset>
           <label>
-            <span className="lbl">합격 후기 <span className="small muted">(+20 · {contribution.STORY_MIN}자 이상 · 내 말로)</span></span>
+            <span className="lbl">합격 후기 <span className="small muted">(+{R.story} · {contribution.STORY_MIN}자 이상 · 내 말로)</span></span>
             <textarea name="story" style={{ minHeight: 200 }} maxLength={5000} placeholder={STORY_GUIDE} />
           </label>
           <span className="small muted" style={{ marginTop: -6 }}>남의 후기를 옮기거나 다른 사람의 이름·연락처를 쓰지 말아 주세요. 원문은 관리자 검수가 끝나면 지우고 점수·요약만 남겨요.</span>
           <fieldset className="card" style={{ padding: 14 }}>
-            <legend><b>지원할 때 쓴 게시물</b> <span className="small muted">(선택 · +10)</span></legend>
+            <legend><b>지원할 때 쓴 게시물</b> <span className="small muted">(선택 · +{R.connect})</span></legend>
             {user.ig ? (
               media.length ? (
                 media.map((m) => <label key={m.id} className="check"><input type="checkbox" name="media" value={m.id} />{md(m.date)} · {fmtLabel(m.format)} · {m.title ?? m.id}</label>)
@@ -70,9 +73,9 @@ export default async function ContributePage({ searchParams }: { searchParams: P
             )}
             {user.ig && <span className="small muted">고르지 않은 게시물은 가져오지 않아요.</span>}
           </fieldset>
-          <label>합격 증빙 <span className="small muted">(선택 · +20 · 문자·메일 캡처. 있으면 &apos;결과 확인된 합격&apos;으로 세요)</span><input type="file" name="proof" accept="image/*" /></label>
+          <label>합격 증빙 <span className="small muted">(선택 · +{R.proof} · 문자·메일 캡처. 있으면 &apos;결과 확인된 합격&apos;으로 세요)</span><input type="file" name="proof" accept="image/*" /></label>
           <label className="check"><input type="checkbox" name="redacted" />증빙에서 이름·전화번호·이메일을 가렸어요</label>
-          <label className="check"><input type="checkbox" name="shareStructure" />지원서 구조도 공유할게요 (+20, 원문 아님)</label>
+          <label className="check"><input type="checkbox" name="shareStructure" />지원서 구조도 공유할게요 (+{R.structure}, 원문 아님)</label>
           <label><span className="lbl">문항별 강조점 (한 줄에 하나 · <code>문항 | E1, E4</code>)</span><textarea name="structure" style={{ minHeight: 70 }} placeholder="지원 동기 | E8, E5" /></label>
           <fieldset className="card" style={{ padding: 14 }}>
             <legend><b>필수 동의</b> <span className="small muted">(버전 {contribution.CONSENT_VERSION})</span></legend>
@@ -86,10 +89,10 @@ export default async function ContributePage({ searchParams }: { searchParams: P
           <div className="card">
             <h2>받을 수 있는 크레딧</h2>
             <table><tbody>
-              <tr><td>합격 후기 쓰기</td><td className="num">+20</td></tr>
-              <tr><td>합격 증빙 (합격자)</td><td className="num">+20</td></tr>
-              <tr><td>지원서 구조 공유</td><td className="num">+20</td></tr>
-              <tr><td>계정 연결 · 게시물 선택</td><td className="num">+10</td></tr>
+              <tr><td>합격 후기 쓰기</td><td className="num">+{R.story}</td></tr>
+              <tr><td>합격 증빙 (합격자)</td><td className="num">+{R.proof}</td></tr>
+              <tr><td>지원서 구조 공유</td><td className="num">+{R.structure}</td></tr>
+              <tr><td>계정 연결 · 게시물 선택</td><td className="num">+{R.connect}</td></tr>
             </tbody></table>
             <span className="small muted">검수 후 지급 · 같은 활동은 한 번만 · 철회하면 지급 예정 크레딧은 취소되고 데이터는 삭제돼요.</span>
           </div>

@@ -24,7 +24,7 @@ export interface AccountInput {
   brand: string;
   /** 분야. 예: "F&B·식품" */
   field: string;
-  /** 영문 닉네임 재료. 예: "chaeryeong" */
+  /** 영문 닉네임 재료. 예: "supportlab" */
   nickname: string;
   interests?: string[];
 }
@@ -254,7 +254,7 @@ export function checkProfile(p: AccountProfile, ctx: ProfileContext): ProfileChe
     tip: `담당자가 보고 바로 알 수 있게 ${ctx.brand ? `‘${ctx.brand}’나 ` : ""}관심 분야를 소개글에 넣어 주세요`,
   });
   out.push({ id: "link", ok: !!p.website?.trim(), label: "프로필 링크", tip: "노션 포트폴리오나 대표 콘텐츠 링크를 넣으면 지원서의 SNS 주소를 볼 때 함께 봐요" });
-  out.push({ id: "name", ok: !!p.name && p.name.trim() !== p.username, label: "이름 칸", tip: "이름 칸은 검색에 걸려요. 예: ‘채령 | 대학생 리뷰’" });
+  out.push({ id: "name", ok: !!p.name && p.name.trim() !== p.username, label: "이름 칸", tip: "이름 칸은 검색에 걸려요. 예: ‘서포트랩 | 대학생 리뷰’" });
   if (p.source === "instagram") {
     if (p.hasPicture !== undefined) out.push({ id: "picture", ok: p.hasPicture, label: "프로필 사진", tip: "얼굴이나 계정 분위기가 보이는 사진을 올려 주세요" });
     if (p.mediaCount !== undefined) out.push({ id: "posts", ok: p.mediaCount >= 3, label: `게시물 ${p.mediaCount}개`, tip: "피드를 볼 때 비어 보이지 않게 3개 이상 올려 두세요. 업로드 일정의 첫 콘텐츠부터 올리면 돼요" });

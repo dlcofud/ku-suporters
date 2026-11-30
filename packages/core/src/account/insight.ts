@@ -17,7 +17,7 @@ export interface BlogPost {
   category?: string;
 }
 
-/** "chae_blog", "blog.naver.com/chae_blog", "https://m.blog.naver.com/chae_blog/2234" → "chae_blog" */
+/** "supportlab_blog", "blog.naver.com/supportlab_blog", "https://m.blog.naver.com/supportlab_blog/2234" → "supportlab_blog" */
 export function blogIdOf(raw: string): string | null {
   const s = raw.trim().replace(/^(https?:\/\/)?(m\.)?blog\.naver\.com\//i, "").replace(/^@/, "");
   const id = s.split(/[/?#\s]/)[0] ?? "";

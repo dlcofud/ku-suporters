@@ -57,6 +57,7 @@ export async function signup(formData: FormData) {
   const pwCheck = auth.validatePassword(pw, loginId);
   if (!pwCheck.ok) back("/", (pwCheck as { error: string }).error, keep);
   if (pw !== String(formData.get("password2") || "")) back("/", "비밀번호 확인이 달라요. 같은 비밀번호를 두 번 넣어 주세요.", keep);
+  if (formData.get("privacyAgree") !== "on") back("/", "개인정보 수집·이용에 동의해야 가입할 수 있어요.", keep);
   const nickname = String(formData.get("nickname") || "").trim().slice(0, 20) || loginId;
   let userId: string;
   try {
@@ -365,7 +366,7 @@ export async function skeletonAction(formData: FormData) {
 /* ---------------- 계정 관리 (이미 있는 계정) ---------------- */
 
 
-/** "@chae.tech", "instagram.com/chae.tech/" 무엇을 넣어도 아이디만 남긴다 */
+/** "@supportlab.tech", "instagram.com/supportlab.tech/" 무엇을 넣어도 아이디만 남긴다 */
 function handleOf(raw: string): string {
   const s = raw.trim().replace(/^(https?:\/\/)?(www\.)?instagram\.com\//i, "").replace(/^@/, "").split(/[/?#\s]/)[0] ?? "";
   return s.toLowerCase();
