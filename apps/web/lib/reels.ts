@@ -4,15 +4,15 @@ import { getLLM, llmStatus } from "@/lib/llm";
 import { rolesOf, requireUser } from "@/lib/session";
 import type { User } from "@/lib/repo";
 
-/** 릴스 형식 라이브러리는 팀(TEAM_LOGIN_IDS)과 관리자만 올리고 고친다 */
-export function canCurate(u: User | undefined): boolean {
-  const r = rolesOf(u);
+/** 릴스 형식 라이브러리는 팀과 관리자만 올리고 고친다 */
+export async function canCurate(u: User | undefined): Promise<boolean> {
+  const r = await rolesOf(u);
   return r.includes("admin") || r.includes("team");
 }
 
 export async function requireCurator(): Promise<User> {
   const u = await requireUser();
-  if (!canCurate(u)) throw new Error("팀원만 할 수 있어요");
+  if (!(await canCurate(u))) throw new Error("팀원만 할 수 있어요");
   return u;
 }
 

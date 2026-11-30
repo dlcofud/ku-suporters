@@ -40,7 +40,7 @@ function Label({ l }: { l: trends.ReelLabel }) {
 
 export default async function TrendLibPage() {
   const me = await requireUser();
-  if (!canCurate(me)) redirect("/forbidden?need=team");
+  if (!(await canCurate(me))) redirect("/forbidden?need=team");
   const [entries, topics] = await Promise.all([repo.listReelEntries(), loadHashtags()]);
   const check = entries.filter((e) => e.status === "needs-human" || e.status === "pending");
   const lib = entries.filter((e) => e.status === "approved");

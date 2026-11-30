@@ -27,6 +27,7 @@ import { getLLM, llmStatus } from "./llm";
 import { publisherFor } from "./publisher";
 import { publicBase, fixDemoUrls, imgPath, signKey } from "./publicUrl";
 import { hit, clientIp, LIMITS } from "./ratelimit";
+import { loadRoleConfig, saveRoleConfig, envRoleLists } from "./roles";
 import { ffmpegPath, captionFont } from "./ffmpeg";
 import { withCredits, briefFor } from "./aiwork";
 import { requireCurator } from "./reels";
@@ -124,6 +125,42 @@ export async function credentialsAction(formData: FormData) {
   }
   revalidatePath("/", "layout");
   redirect(`/settings?saved=${user.loginId ? "pw" : "id"}`);
+}
+
+/* ---------------- 권한 관리 (관리자만) ---------------- */
+
+/** 아이디에 관리자·팀 권한 주기. 가입한 아이디만 넣을 수 있다 */
+export async function addRoleAction(formData: FormData) {
+  const me = await requireRole("admin");
+  const back = (q: string) => redirect(`/settings?${q}#roles`);
+  const v = auth.validateLoginId(String(formData.get("loginId") || ""));
+  const role = formData.get("role") === "admin" ? "admin" : "team";
+  if (!v.ok) back(`error=${encodeURIComponent(v.error)}`);
+  const id = (v as { value: string }).value;
+  if (!(await repo.findLogin(id))) back(`error=${encodeURIComponent(`'${id}'로 가입한 계정이 없어요. 먼저 그 아이디로 가입해야 해요.`)}`);
+  const cfg = await loadRoleConfig();
+  const list = role === "admin" ? cfg.admins : cfg.team;
+  if (!list.includes(id)) list.push(id);
+  await saveRoleConfig(cfg, me.loginId ?? me.id);
+  revalidatePath("/", "layout");
+  back(`saved=role&who=${encodeURIComponent(id)}`);
+}
+
+/** 권한 빼기. 서버 설정(환경 변수)에 있는 아이디와 내 아이디는 뺄 수 없다 (잠김 방지) */
+export async function removeRoleAction(formData: FormData) {
+  const me = await requireRole("admin");
+  const back = (q: string) => redirect(`/settings?${q}#roles`);
+  const id = String(formData.get("loginId") || "").toLowerCase();
+  const role = formData.get("role") === "admin" ? "admin" : "team";
+  const env = envRoleLists();
+  if ((role === "admin" ? env.admins : env.team).has(id)) back(`error=${encodeURIComponent("서버 설정에 있는 아이디는 여기서 뺄 수 없어요.")}`);
+  if (role === "admin" && id === me.loginId?.toLowerCase()) back(`error=${encodeURIComponent("내 관리자 권한은 스스로 뺄 수 없어요. 다른 관리자에게 부탁해 주세요.")}`);
+  const cfg = await loadRoleConfig();
+  if (role === "admin") cfg.admins = cfg.admins.filter((x) => x !== id);
+  else cfg.team = cfg.team.filter((x) => x !== id);
+  await saveRoleConfig(cfg, me.loginId ?? me.id);
+  revalidatePath("/", "layout");
+  back("saved=unrole");
 }
 
 export async function nicknameAction(formData: FormData) {

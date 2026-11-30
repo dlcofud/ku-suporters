@@ -53,7 +53,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
             </Link>
 
             {user && (
-              <Nav roles={rolesOf(user)}>
+              <Nav roles={await rolesOf(user)}>
                 <SideActs acts={sideActs} currentId={cur?.id}>
                   <Link href="/notice" className="btn newact">
                     <span aria-hidden="true" style={{ fontSize: 18, lineHeight: 1 }}>+</span> 새 서포터즈 추가

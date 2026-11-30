@@ -14,7 +14,7 @@ export const maxDuration = 60;
 export async function GET(req: Request) {
   const user = await currentUser();
   if (!user) return Response.json({ error: "로그인이 필요해요" }, { status: 401 });
-  if (!rolesOf(user).includes("admin")) return Response.json({ error: "관리자만 쓸 수 있어요" }, { status: 403 });
+  if (!(await rolesOf(user)).includes("admin")) return Response.json({ error: "관리자만 쓸 수 있어요" }, { status: 403 });
   const act = await currentActivity(user.id);
   if (!act) return Response.json({ error: "서포터즈를 먼저 골라 주세요" }, { status: 400 });
 
