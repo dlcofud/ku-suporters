@@ -1,7 +1,8 @@
 /** 릴리즈 노트. 새 기능을 합칠 때 맨 위에 한 줄씩 추가해 주세요. */
-export const APP_VERSION = "0.35.0";
+export const APP_VERSION = "0.35.1";
 
 export const RELEASES: { version: string; date: string; items: string[] }[] = [
+  { version: "0.35.1", date: "2026-11-30", items: ["글씨체가 가끔 안 바뀌던 문제를 고쳤어요: 글꼴을 구글 서버 대신 우리 사이트에서 직접 받아요"] },
   {
     version: "0.35.0",
     date: "2026-11-30",
