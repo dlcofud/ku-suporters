@@ -4,6 +4,7 @@
  */
 export * as shared from "./shared.js";
 export * as credits from "./credits/index.js";
+export * as cost from "./credits/cost.js";
 export * as notice from "./notice/index.js";
 export * as skeleton from "./skeleton/index.js";
 export * as planner from "./planner/index.js";

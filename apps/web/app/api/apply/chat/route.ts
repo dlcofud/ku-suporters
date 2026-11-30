@@ -1,3 +1,4 @@
+import { limitResponse, LIMITS } from "@/lib/ratelimit";
 import { apply, credits } from "@supportlab/core";
 import { readMaterialFile, FormReadError } from "@supportlab/core/apply/node";
 import { currentUser, currentActivity } from "@/lib/session";
@@ -21,6 +22,8 @@ const MAX_FILES = 6;
 export async function POST(req: Request) {
   const user = await currentUser();
   if (!user) return Response.json({ error: "로그인이 필요해요" }, { status: 401 });
+  const limited = limitResponse(`chat:${user.id}`, LIMITS.aiPerUserMin, 60_000);
+  if (limited) return limited;
   const act = await currentActivity(user.id);
   if (!act) return Response.json({ error: "먼저 공고를 분석해 주세요" }, { status: 400 });
   let body: { message?: string; edits?: { q: number; text: string }[] } = {};

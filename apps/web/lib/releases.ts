@@ -1,7 +1,12 @@
 /** 릴리즈 노트. 새 기능을 합칠 때 맨 위에 한 줄씩 추가해 주세요. */
-export const APP_VERSION = "0.34.0";
+export const APP_VERSION = "0.35.0";
 
 export const RELEASES: { version: string; date: string; items: string[] }[] = [
+  {
+    version: "0.35.0",
+    date: "2026-11-30",
+    items: ["보안을 강화했어요: 로그인·가입·AI 요청 횟수 제한, 영상·이미지 주소 보호, 보안 헤더, 브라우저 코드에서 AI 지시문 제거"],
+  },
   {
     version: "0.34.0",
     date: "2026-11-30",

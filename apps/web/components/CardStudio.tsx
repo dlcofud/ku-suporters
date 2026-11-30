@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { content } from "@supportlab/core";
+import * as content from "@supportlab/core/content/shared";
 import { drawCard, loadCardFonts, pointNoOf } from "./cardDraw";
 import { loadImage, photoToFeedJpeg, uploadJpeg, canvasToJpeg, postJson } from "@/lib/imageClient";
 import { FeedSchedule } from "./FeedSchedule";

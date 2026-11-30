@@ -32,10 +32,15 @@ const DEMO = "https://demo.supportlab.local";
 
 /** 예전에 데모 주소로 저장된 예약을 실제 주소로 고친다 */
 export function fixDemoUrls<T extends { mediaUrl: string; mediaUrls?: string[] }>(p: T, base: string | undefined): T {
-  if (!base || base === DEMO) return p;
-  const fix = (u: string) => (u.startsWith(DEMO) ? base + u.slice(DEMO.length) : u);
-  if (!p.mediaUrl.startsWith(DEMO) && !p.mediaUrls?.some((u) => u.startsWith(DEMO))) return p;
-  return { ...p, mediaUrl: fix(p.mediaUrl), ...(p.mediaUrls ? { mediaUrls: p.mediaUrls.map(fix) } : {}) };
+  const fix = (u: string) => {
+    let v = base && base !== DEMO && u.startsWith(DEMO) ? base + u.slice(DEMO.length) : u;
+    // 서명 없이 저장된 편집 영상 주소에 서명을 붙인다 (영상 주소는 이제 주인이나 서명이 있어야 열림)
+    const m = v.match(/\/api\/media\/([\w-]+)$/);
+    if (m) v = `${v}?s=${signKey(`render:${m[1]}`)}`;
+    return v;
+  };
+  const next = { ...p, mediaUrl: fix(p.mediaUrl), ...(p.mediaUrls ? { mediaUrls: p.mediaUrls.map(fix) } : {}) };
+  return next.mediaUrl === p.mediaUrl && JSON.stringify(next.mediaUrls) === JSON.stringify(p.mediaUrls) ? p : next;
 }
 
 /* ---------------- 이미지 주소 서명 ---------------- */

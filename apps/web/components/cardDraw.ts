@@ -1,6 +1,6 @@
 "use client";
 
-import type { content } from "@supportlab/core";
+import type * as content from "@supportlab/core/content/shared";
 import { drawCover } from "@/lib/imageClient";
 
 /** 카드뉴스 한 장 그리기 (1080×1350). 미리보기와 저장에 같은 함수를 쓴다 */

@@ -1,3 +1,4 @@
+import { limitResponse, LIMITS } from "@/lib/ratelimit";
 import { content, trends, account, type llm } from "@supportlab/core";
 import { findFormat } from "@/lib/reels";
 import { currentUser, currentActivity } from "@/lib/session";
@@ -19,6 +20,8 @@ const IMG = /^image\/(png|jpeg|webp|gif)$/;
 export async function POST(req: Request) {
   const user = await currentUser();
   if (!user) return Response.json({ error: "로그인이 필요해요" }, { status: 401 });
+  const limited = limitResponse(`plan:${user.id}`, LIMITS.aiPerUserMin, 60_000);
+  if (limited) return limited;
   const act = await currentActivity(user.id);
   const fd = await req.formData().catch(() => null);
   if (!act?.plan || !fd) return Response.json({ error: "먼저 업로드 일정을 만들어 주세요" }, { status: 400 });

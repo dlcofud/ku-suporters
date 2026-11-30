@@ -1,3 +1,4 @@
+import { limitResponse, LIMITS } from "@/lib/ratelimit";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -18,6 +19,8 @@ export const maxDuration = 60;
 export async function POST(req: Request) {
   const user = await currentUser();
   if (!user) return Response.json({ error: "로그인이 필요해요" }, { status: 401 });
+  const limited = limitResponse(`ref:${user.id}`, LIMITS.ocrPerUserMin, 60_000);
+  if (limited) return limited;
   const work = await mkdtemp(join(tmpdir(), "ref-"));
   let storageKey = "";
   try {

@@ -1,3 +1,4 @@
+import { hit } from "@/lib/ratelimit";
 import { autoReview, autoTodo } from "@/lib/autoreview";
 
 export const dynamic = "force-dynamic";
@@ -14,6 +15,8 @@ export async function GET(req: Request) {
     const auth = req.headers.get("authorization");
     if (key !== secret && auth !== `Bearer ${secret}`) return new Response("forbidden", { status: 403 });
   }
+  // 비밀값(CRON_SECRET)이 없으면 누구나 부를 수 있으니, 너무 자주 부르면 막는다
+  if (!secret && !hit("cron:reviews", 1, 3600_000).ok) return new Response("too many", { status: 429 });
   const until = Date.now() + 45_000;
   const tally: Record<string, number> = {};
   for (const id of await autoTodo()) {
