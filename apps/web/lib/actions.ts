@@ -328,7 +328,7 @@ export async function skeletonAction(formData: FormData) {
 /* ---------------- 계정 관리 (이미 있는 계정) ---------------- */
 
 
-/** "@chae.tech", "instagram.com/chae.tech/" 무엇을 넣어도 아이디만 남긴다 */
+/** "@supportlab.tech", "instagram.com/supportlab.tech/" 무엇을 넣어도 아이디만 남긴다 */
 function handleOf(raw: string): string {
   const s = raw.trim().replace(/^(https?:\/\/)?(www\.)?instagram\.com\//i, "").replace(/^@/, "").split(/[/?#\s]/)[0] ?? "";
   return s.toLowerCase();

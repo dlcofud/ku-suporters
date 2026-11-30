@@ -73,7 +73,7 @@ export function InstaProfileSync({
               {f === "bio" ? (
                 <textarea name="bio" rows={4} maxLength={bioMax} value={vals.bio} onChange={(e) => setVals((v) => ({ ...v, bio: e.target.value }))} placeholder={"예:\n자취 1년 차 🍳 10분 한 끼 기록\n편의점 재료로 버티는 중"} />
               ) : (
-                <input type="text" name={f} maxLength={f === "name" ? 30 : 300} value={vals[f]} onChange={(e) => setVals((v) => ({ ...v, [f]: e.target.value }))} placeholder={f === "name" ? "예: 채령 | 자취 10분 요리" : "예: notion.so/chae-portfolio"} />
+                <input type="text" name={f} maxLength={f === "name" ? 30 : 300} value={vals[f]} onChange={(e) => setVals((v) => ({ ...v, [f]: e.target.value }))} placeholder={f === "name" ? "예: 서포트랩 | 자취 10분 요리" : "예: notion.so/supportlab-portfolio"} />
               )}
               {!same && (
                 <div className="row" style={{ gap: 6 }}>

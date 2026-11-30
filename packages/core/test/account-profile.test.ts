@@ -10,11 +10,11 @@ describe("checkProfile", () => {
     expect(c.every((x) => x.ok || x.tip)).toBe(true);
   });
   it("대학생·브랜드가 들어간 소개글과 링크가 있으면 통과", () => {
-    const c = checkProfile({ source: "manual", at: "", username: "chae.tech", name: "채령 | 대학생 테크", bio: "테크 좋아하는 대학생\n삼성전자 신제품 리뷰", website: "https://notion.so/x" }, ctx);
+    const c = checkProfile({ source: "manual", at: "", username: "supportlab.tech", name: "서포트랩 | 대학생 테크", bio: "테크 좋아하는 대학생\n삼성전자 신제품 리뷰", website: "https://notion.so/x" }, ctx);
     expect(c.every((x) => x.ok)).toBe(true);
   });
   it("150자 넘는 소개글과 잘못된 아이디를 잡는다", () => {
-    const c = checkProfile({ source: "manual", at: "", username: "Chae..tech", bio: "가".repeat(BIO_MAX + 5) }, ctx);
+    const c = checkProfile({ source: "manual", at: "", username: "Support..lab", bio: "가".repeat(BIO_MAX + 5) }, ctx);
     expect(c.find((x) => x.id === "bio")?.tip).toContain("5자");
     expect(c.find((x) => x.id === "username")?.ok).toBe(false);
   });
@@ -27,12 +27,12 @@ describe("checkProfile", () => {
 
 describe("suggestProfile", () => {
   it("소개글 추천은 150자 이하이고 활동 이름이 들어간다", () => {
-    const s = suggestProfile({ source: "manual", at: "", name: "채령" }, ctx);
+    const s = suggestProfile({ source: "manual", at: "", name: "서포트랩" }, ctx);
     expect(s.bios).toHaveLength(3);
     for (const b of s.bios) {
       expect(b.text.length).toBeLessThanOrEqual(BIO_MAX);
       expect(b.text).toContain("삼성전자");
     }
-    expect(s.names[0]).toBe("채령 | 대학생 테크");
+    expect(s.names[0]).toBe("서포트랩 | 대학생 테크");
   });
 });
