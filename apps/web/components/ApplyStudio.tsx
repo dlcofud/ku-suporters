@@ -368,7 +368,7 @@ export function ApplyStudio({ initial, activityName, aiLabel, aiMode, prefill }:
                 </span>
                 <span className="row" style={{ gap: 8, flexWrap: "nowrap" }}>
                   <span className={over ? "red" : undefined} style={{ fontWeight: 800 }} title={`${modeLabel}로 세요`}>
-                    {n}{q.charLimit ? ` / ${q.charLimit}` : ""}{mode.startsWith("bytes") ? "바이트" : "자"}{mode !== "chars" ? ` (${modeLabel})` : ""}{over ? " · 초과" : ""}
+                    {n}{q.charLimit ? ` / ${q.charLimit}` : ""}{mode === "bytes2" ? "바이트 (한글 2)" : mode === "bytes3" ? "바이트 (한글 3)" : mode === "no-space" ? "자 (공백 제외)" : "자"}{over ? " · 초과" : ""}
                   </span>
                   <button type="button" className="btn sm" onClick={() => void copyOne(i)} disabled={!(texts[i] ?? "").trim()} aria-label={`${i + 1}번 답 복사`}>{copied === i ? "복사됨 ✓" : "복사"}</button>
                 </span>
