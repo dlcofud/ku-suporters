@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import Link from "next/link";
 import { requireUser, currentActivity } from "@/lib/session";
 import { repo } from "@/lib/repo";
@@ -43,8 +44,9 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
   const at = new Date(Math.max(planned, Date.now() + 3600_000) + 9 * 3600_000);
   const defaultAt = at.toISOString().slice(0, 16);
   const stepNow = renders.length ? 3 : match?.matches.some((m) => m.clip) ? 2 : scenes ? 1 : 0;
+  // key: 다른 게시물로 바꾸면 화면 전체를 새로 그려, 앞 게시물에 입력하던 값이 남지 않게 한다
   return (
-    <>
+    <Fragment key={item.id}>
       <header>
         <span className="eyebrow">콘텐츠 만들기</span>
         <h1>{md(item.date)} {fmtLabel(item.format)} · {item.title}</h1>
@@ -250,6 +252,6 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
           </table>
         </section>
       )}
-    </>
+    </Fragment>
   );
 }

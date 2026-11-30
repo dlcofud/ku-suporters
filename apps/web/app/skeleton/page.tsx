@@ -21,6 +21,7 @@ export default async function ApplyPage({ searchParams }: { searchParams: Promis
         <p className="lede" style={{ margin: 0 }}>코치의 질문에 답하면 지원서 양식에 초안이 써져요. 관련 없어 보이는 경험도 같이 연결 고리를 찾아봐요.</p>
       </header>
       <ApplyStudio
+        key={act.id}
         initial={publicApp(app)}
         activityName={act.name}
         aiLabel={ai.label}
