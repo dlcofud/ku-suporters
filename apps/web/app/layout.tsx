@@ -1,3 +1,10 @@
+// 글꼴을 우리 서버에서 직접 준다 (구글 폰트 서버가 느리거나 막힌 곳에서도 글씨체가 바뀌도록).
+// 한글은 글자 묶음별로 나뉘어 있어 화면에 나온 글자 묶음만 내려받는다.
+import "@fontsource/black-han-sans/400.css";
+import "@fontsource/gothic-a1/400.css";
+import "@fontsource/gothic-a1/500.css";
+import "@fontsource/gothic-a1/700.css";
+import "@fontsource/gothic-a1/800.css";
 import "./globals.css";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -40,9 +47,6 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
     <html lang="ko">
       <head>
         <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
-        <link href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Gothic+A1:wght@400;500;700;800&display=swap" rel="stylesheet" />
       </head>
       <body>
         <div className="shell">
