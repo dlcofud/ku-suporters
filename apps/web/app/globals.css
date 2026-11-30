@@ -405,6 +405,9 @@ label>.lbl{display:block}
 .shoot-details>summary{list-style:none;cursor:pointer}
 .shoot-details>summary::-webkit-details-marker{display:none}
 .shoot-details[open]>summary{margin-bottom:12px}
+.fold-head{flex-direction:row;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:14px 18px}
+.fold-head::after{content:"펼치기 ▾";margin-left:auto;font-size:12px;font-weight:800;color:var(--muted,#666)}
+.shoot-details[open]>.fold-head::after{content:"접기 ▴"}
 .shoot-block{display:grid;gap:10px;padding:14px}
 .shoot-block legend{padding:0 6px}
 .thumbs{display:flex;flex-wrap:wrap;gap:6px}
