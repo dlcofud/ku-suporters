@@ -27,7 +27,7 @@ function List({ title, items, tone }: { title: string; items: string[]; tone?: s
 }
 
 export default async function UploadPage({ searchParams }: { searchParams: Promise<{ preview?: string; name?: string; error?: string; reviewError?: string; applied?: string; restored?: string; needConfirm?: string }> }) {
-  const me = await requireRole("admin");
+  const me = await requireRole("team");
   const q = await searchParams;
   const [meta, active, pendingCsv, coded, sheetRows] = await Promise.all([sheetMeta(), activeCsv(), readPending(me.id), repo.listCodedReviews(), loadCurated().catch(() => [])]);
   const urls = new Set(coded.map((r) => r.meta.url));
@@ -41,7 +41,7 @@ export default async function UploadPage({ searchParams }: { searchParams: Promi
   return (
     <>
       <header className="grid" style={{ gap: 4 }}>
-        <span className="eyebrow">관리자 · 합격 경향에 들어갈 후기 넣기</span>
+        <span className="eyebrow">팀 · 합격 경향에 들어갈 후기 넣기</span>
         <h1>업로드</h1>
         <p className="lede" style={{ margin: 0 }}>후기를 하나씩 붙여넣거나, 엑셀 시트로 한꺼번에 올려요. 올린 후기는 AI가 점수를 매기고 자동 검수해요. 결과는 <Link href="/reviews">검수</Link>에서 봐요.</p>
       </header>

@@ -11,7 +11,7 @@ export const maxDuration = 60;
  */
 export async function POST(req: Request) {
   const user = await currentUser();
-  if (!user || !(await rolesOf(user)).includes("admin")) return Response.json({ error: "관리자만 쓸 수 있어요" }, { status: 403 });
+  if (!user || !(await rolesOf(user)).includes("team")) return Response.json({ error: "팀원만 쓸 수 있어요" }, { status: 403 });
   const { id } = (await req.json().catch(() => ({}))) as { id?: string };
   if (!id) return Response.json({ error: "id가 필요해요" }, { status: 400 });
   return Response.json(await autoReview(id));

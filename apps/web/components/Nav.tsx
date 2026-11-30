@@ -31,7 +31,7 @@ const TRENDS: [string, string, ReactNode] = ["/trends", "합격 경향", I(<><pa
 /** 휴대폰 더보기에 들어가는 화면 (사이드바 아래쪽: 크레딧 · 계정 · 릴리즈 노트 · 새 서포터즈) */
 const MORE_PATHS = ["/credits", "/settings", "/releases", "/contribute", "/notice"];
 
-/** 관리자만 */
+/** 팀(관리자 포함): 후기 검수 · 수집 시트 업로드 · 트렌드 자료 */
 const ADMIN: [string, string][] = [
   ["/reviews", "검수"],
   ["/upload", "업로드"],
@@ -76,7 +76,7 @@ export function Nav({ roles = [], children }: { roles?: ("admin" | "team")[]; ch
       {!roles.includes("admin") && roles.includes("team") && (
         <nav className="navgroup tools" aria-label="팀">
           <span className="navlabel">팀</span>
-          {small("/trend-lib", "트렌드 자료")}
+          {ADMIN.map(([h, l]) => small(h, l))}
         </nav>
       )}
     </>

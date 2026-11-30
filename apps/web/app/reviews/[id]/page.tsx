@@ -10,7 +10,7 @@ import { SubmitButton, PendingNote } from "@/components/Pending";
 const SCORE_OPTIONS: [string, string][] = [["-", "— · 언급 없음"], ["0", "0 · 내용 없음"], ["1", "1 · 있음"], ["2", "2 · 구체적"]];
 
 export default async function ReviewDetail({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ dup?: string; saved?: string; aierror?: string; own?: string }> }) {
-  const me = await requireRole("admin");
+  const me = await requireRole("team");
   const { id } = await params;
   const q = await searchParams;
   const r = await repo.getCodedReview(id);
