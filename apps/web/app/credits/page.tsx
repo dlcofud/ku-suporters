@@ -96,7 +96,7 @@ export default async function CreditsPage({ searchParams }: { searchParams: Prom
             </div>
           ))}
         </div>
-        <p className="small muted" style={{ margin: 0 }}>크레딧이 더 필요하면 <Link href="/contribute">합격 경험 공유</Link>로 최대 50 크레딧을 받을 수 있어요.</p>
+        <p className="small muted" style={{ margin: 0 }}>크레딧이 더 필요하면 <Link href="/contribute">합격 경험 공유</Link>로 최대 {Object.values(credits.CREDIT_POLICY.contribution).reduce((a, b) => a + b, 0)} 크레딧을 받을 수 있어요.</p>
       </section>
 
       <section className="card">

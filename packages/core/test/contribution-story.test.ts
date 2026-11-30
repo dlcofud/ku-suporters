@@ -23,9 +23,9 @@ describe("후기만 써서 공유하기", () => {
     expect(validateForSubmit({ ...storyOnly(), story: undefined })[0]).toContain("게시물을 고르거나");
     expect(validateForSubmit({ ...storyOnly(), selectedMediaIds: ["m1"] })).toContain("게시물을 공유하려면 인스타그램 계정을 연결해 주세요");
   });
-  it("후기 보상 +20, 증빙까지 내면 +40", () => {
-    expect(computeReward(storyOnly())).toMatchObject({ total: 20 });
-    expect(computeReward({ ...storyOnly(), proofUploadRef: "p.png" }).total).toBe(40);
+  it("후기 보상 +10, 증빙까지 내면 +20", () => {
+    expect(computeReward(storyOnly())).toMatchObject({ total: 10 });
+    expect(computeReward({ ...storyOnly(), proofUploadRef: "p.png" }).total).toBe(20);
   });
   it("체크리스트는 낸 것에 맞춰서만 묻는다", () => {
     expect(checksNeeded(storyOnly())).toEqual(["story_is_own", "not_duplicate"]);
@@ -36,13 +36,13 @@ describe("후기만 써서 공유하기", () => {
   it("승인하면 크레딧이 확정되고 후기 원문은 지운다", async () => {
     const l = new CreditLedger(new MemoryCreditStore());
     let c = await submit(storyOnly(), l, t);
-    expect(await l.balance("u2")).toMatchObject({ incoming: 20 });
+    expect(await l.balance("u2")).toMatchObject({ incoming: 10 });
     c = startReview(c, "admin", t);
     await expect(decide(c, { reviewerId: "admin", checks: { not_duplicate: true }, decision: "approve" }, l, t)).rejects.toThrow(/본인 경험/);
     c = await decide(c, { reviewerId: "admin", checks: { story_is_own: true, not_duplicate: true }, decision: "approve" }, l, t);
     expect(c.story).toBeUndefined();
-    expect(c.rewardTotal).toBe(20);
-    expect(await l.balance("u2")).toMatchObject({ posted: 20, incoming: 0 });
+    expect(c.rewardTotal).toBe(10);
+    expect(await l.balance("u2")).toMatchObject({ posted: 10, incoming: 0 });
   });
 });
 
