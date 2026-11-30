@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 
 const I = (d: ReactNode) => (
   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{d}</svg>
@@ -121,6 +121,26 @@ const TABS: [string, string, ReactNode, string[]?][] = [
 
 export function MobileTabs() {
   const path = usePathname();
+  // 더보기: 한 번 누르면 아래 메뉴(#more)로, 한 번 더 누르면 원래 보던 자리로 돌아간다
+  const [moreOpen, setMoreOpen] = useState(false);
+  const backY = useRef(0);
+  useEffect(() => {
+    const sync = () => setMoreOpen(window.location.hash === "#more");
+    sync();
+    window.addEventListener("hashchange", sync);
+    return () => window.removeEventListener("hashchange", sync);
+  }, [path]);
+  const toggleMore = (e: MouseEvent<HTMLAnchorElement>) => {
+    if (window.location.hash === "#more") {
+      e.preventDefault();
+      history.replaceState(null, "", window.location.pathname + window.location.search);
+      setMoreOpen(false);
+      window.scrollTo({ top: backY.current, behavior: "smooth" });
+    } else {
+      backY.current = window.scrollY;
+      setMoreOpen(true);
+    }
+  };
   // '/'는 정확히 같을 때만, /notice 는 /notice/result 를 빼고, 나머지는 앞부분이 같으면 켠다
   const match = (h: string) => (h === "/" ? path === "/" : h === "/notice" ? path === "/notice" : path.startsWith(h));
   const isOn = (href: string, also?: string[]) => (also ?? [href]).some((h) => !h.startsWith("#") && match(h));
@@ -128,7 +148,7 @@ export function MobileTabs() {
     <nav className="tabs" aria-label="빠른 메뉴">
       {TABS.map(([href, label, icon, also]) =>
         href.startsWith("#") ? (
-          <a key={href} href={href} className={isOn(href, also) ? "on" : undefined}>{icon}<span>{label}</span></a>
+          <a key={href} href={href} onClick={toggleMore} className={moreOpen || isOn(href, also) ? "on" : undefined} aria-expanded={moreOpen}>{icon}<span>{moreOpen ? "닫기" : label}</span></a>
         ) : (
           <Link key={href} href={href} className={isOn(href, also) ? "on" : undefined} aria-current={isOn(href, also) ? "page" : undefined}>{icon}<span>{label}</span></Link>
         ),
