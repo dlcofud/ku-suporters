@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
  */
 export async function GET(req: Request) {
   const user = await currentUser();
-  if (!user || !(await rolesOf(user)).includes("admin")) return new Response("관리자만 받을 수 있어요", { status: 403 });
+  if (!user || !(await rolesOf(user)).includes("team")) return new Response("팀원만 받을 수 있어요", { status: 403 });
   const q = new URL(req.url).searchParams;
   const version = q.get("version");
   let table: trends.SheetTable;

@@ -1,13 +1,13 @@
 import Link from "next/link";
 import { trends, skeleton } from "@supportlab/core";
-import { requireRole } from "@/lib/session";
+import { requireRole, rolesOf } from "@/lib/session";
 import { repo } from "@/lib/repo";
 import { AutoReviewRunner } from "@/components/AutoReviewRunner";
 import { llmStatus } from "@/lib/llm";
 import { AiCheck } from "@/components/AiCheck";
 import { SharedApprovals } from "@/components/SharedApprovals";
 
-const STATUS: Record<string, string> = { done: "검수 완료", todo: "자동 검수 대기", "needs-human": "관리자 확인 필요" };
+const STATUS: Record<string, string> = { done: "검수 완료", todo: "자동 검수 대기", "needs-human": "사람 확인 필요" };
 const VIA: Record<string, string> = { "": "사람", auto: "두 AI 일치", "ai-judge": "AI 판정", bulk: "일괄" };
 
 /** 8개 코드의 '정확히 같은 점수' 비율 평균 */
@@ -15,7 +15,9 @@ const pct = (rows: trends.AgreementRow[]) => `${Math.round((rows.reduce((s, r) =
 
 
 export default async function ReviewsPage({ searchParams }: { searchParams: Promise<{ imported?: string; alldone?: string; shareError?: string }> }) {
-  const me = await requireRole("admin");
+  const me = await requireRole("team");
+  // 합격 경험 공유 승인(크레딧 지급)은 관리자만
+  const isAdmin = (await rolesOf(me)).includes("admin");
   const { imported, alldone, shareError } = await searchParams;
   const raw = await repo.listCodedReviews();
   // 검수 대기 먼저, 그다음 최근 것
@@ -34,18 +36,18 @@ export default async function ReviewsPage({ searchParams }: { searchParams: Prom
     <>
       <header className="grid" style={{ gap: 4 }}>
         <div className="row between" style={{ alignItems: "center", gap: 8 }}>
-          <span className="eyebrow">관리자 · 합격 경향에 들어갈 후기 확인</span>
+          <span className="eyebrow">팀 · 합격 경향에 들어갈 후기 확인</span>
           <div className="row" style={{ gap: 6, alignItems: "center", marginLeft: "auto" }}>
             <span className={ai.mode === "demo" ? "tag" : "tag k-post"} title="apps/web/.env.local 의 GEMINI_API_KEY (또는 ANTHROPIC_API_KEY · OLLAMA_URL)">{ai.label}</span>
             <AiCheck />
           </div>
         </div>
         <h1>검수</h1>
-        <p className="lede" style={{ margin: 0 }}>후기 점수는 AI가 자동으로 검수해요. 관리자는 <b>AI가 처리하지 못한 후기</b>와 <b>사용자가 공유한 합격 경험 승인</b>만 보면 돼요. 새 후기는 <Link href="/upload">업로드</Link>에서 넣어요.</p>
+        <p className="lede" style={{ margin: 0 }}>후기 점수는 AI가 자동으로 검수해요. 팀은 <b>AI가 처리하지 못한 후기</b>만 보면 돼요. <b>사용자가 공유한 합격 경험 승인</b>(크레딧 지급)은 관리자가 해요. 새 후기는 <Link href="/upload">업로드</Link>에서 넣어요.</p>
       </header>
 
       {imported && <p className="note ok" role="status">시트에서 {imported}건을 가져왔어요. 지금 자동 검수하고 있어요.</p>}
-      {alldone && <p className="note ok" role="status">관리자가 확인할 후기를 모두 처리했어요. 수고했어요!</p>}
+      {alldone && <p className="note ok" role="status">사람이 확인할 후기를 모두 처리했어요. 수고했어요!</p>}
 
       <section className="card hi verify-queue">
         <div className="row between">
@@ -53,7 +55,7 @@ export default async function ReviewsPage({ searchParams }: { searchParams: Prom
             <h2 style={{ margin: 0 }}>자동 검수</h2>
             <span className="small muted">이 화면을 열면 아직 처리하지 않은 후기를 바로 자동 검수해요. 매일 새벽 3시에도 한 번 돌아요. 원문은 다시 읽기만 하고 저장하지 않아요.</span>
           </div>
-          {next ? <Link className="btn pri" href={`/reviews/${next.id}`}>관리자 확인 시작 →</Link> : <span className="tag k-post">관리자가 볼 후기가 없어요</span>}
+          {next ? <Link className="btn pri" href={`/reviews/${next.id}`}>사람 확인 시작 →</Link> : <span className="tag k-post">사람이 볼 후기가 없어요</span>}
         </div>
         <div className="progress" aria-label={`검수 완료 ${done.length} / ${list.length}`}><i style={{ width: `${list.length ? (done.length / list.length) * 100 : 0}%` }} /></div>
         <div className="row small" style={{ gap: 14 }}>
@@ -63,7 +65,7 @@ export default async function ReviewsPage({ searchParams }: { searchParams: Prom
         <AutoReviewRunner key={todo.map((r) => r.id).join(",")} ids={todo.map((r) => r.id)} auto label="자동 검수 시작" />
         {needs.length > 0 && (
           <div className="grid" style={{ gap: 6 }}>
-            <b className="small">관리자 확인 필요 {needs.length}건 · AI가 원문을 읽지 못했거나 답하지 못한 후기예요</b>
+            <b className="small">사람 확인 필요 {needs.length}건 · AI가 원문을 읽지 못했거나 답하지 못한 후기예요</b>
             <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>
               {needs.slice(0, 8).map((r) => (
                 <li key={r.id}>
@@ -77,12 +79,12 @@ export default async function ReviewsPage({ searchParams }: { searchParams: Prom
         )}
       </section>
 
-      <SharedApprovals error={shareError} />
+      {isAdmin && <SharedApprovals error={shareError} />}
 
       <section className="grid g4">
         <div className="card stat"><span className="small muted">분석한 후기</span><span className="num big">{list.length}건</span></div>
         <div className="card stat"><span className="small muted">검수 완료</span><span className="num big">{done.length}건</span></div>
-        <div className="card stat"><span className="small muted">관리자 확인 필요</span><span className="num big">{needs.length}건</span></div>
+        <div className="card stat"><span className="small muted">사람 확인 필요</span><span className="num big">{needs.length}건</span></div>
         {n ? (
           <div className="card stat"><span className="small muted">사람-AI 같은 점수 (사람이 고친 {n}건)</span><span className="num big">{pct(ag)}</span></div>
         ) : (
@@ -121,7 +123,7 @@ export default async function ReviewsPage({ searchParams }: { searchParams: Prom
           </table>
           <p className="small muted" style={{ margin: 0 }}>
             <b>두 AI</b>: 기존 점수(시트·AI 초안)와 교차 검수 AI가 같은 점수를 준 비율. 다른 코드는 AI 판정이 정해요.
-            {n > 0 ? " " : " "}<b>사람-AI</b>: 관리자가 결과를 열어 직접 고쳐 저장한 후기에서, AI 점수가 사람 점수와 같았던 비율. {n ? "해석은 사람-AI 기준이에요." : "아직 사람이 고친 후기가 없어서 비어 있어요. 몇 건을 열어 확인·저장하면 AI를 얼마나 믿어도 되는지 보여요."}
+            {n > 0 ? " " : " "}<b>사람-AI</b>: 사람이 결과를 열어 직접 고쳐 저장한 후기에서, AI 점수가 사람 점수와 같았던 비율. {n ? "해석은 사람-AI 기준이에요." : "아직 사람이 고친 후기가 없어서 비어 있어요. 몇 건을 열어 확인·저장하면 AI를 얼마나 믿어도 되는지 보여요."}
             {" "}낮은 코드는 코드북 설명을 다듬을 후보예요.
           </p>
         </div>

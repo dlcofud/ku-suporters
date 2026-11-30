@@ -969,7 +969,7 @@ const REVIEW_RESULTS = ["최종 합격", "서류 합격", "불합격", "확인 �
 
 /** 후기 본문을 코드북으로 코딩해 'AI 초안'으로 저장한다. 본문은 저장하지 않는다. */
 export async function codeReviewAction(formData: FormData) {
-  const user = await requireRole("admin");
+  const user = await requireRole("team");
   const url = String(formData.get("url") || "").trim();
   const text = String(formData.get("text") || "");
   if (!/^https?:\/\//.test(url)) redirect("/upload?reviewError=url");
@@ -1008,7 +1008,7 @@ export async function codeReviewAction(formData: FormData) {
 
 /** 수집 시트 행 중 아직 앱에 없는 것을 검수 대기로 가져온다 (같은 URL이면 건너뜀) */
 export async function importSheetAction() {
-  await requireRole("admin");
+  await requireRole("team");
   const [sheet, coded] = await Promise.all([loadCurated().catch(() => []), repo.listCodedReviews()]);
   const have = new Set(coded.map((r) => r.meta.url));
   const now = new Date().toISOString();
@@ -1032,7 +1032,7 @@ export async function verifyAndNextAction(formData: FormData) {
 
 /** 사람이 점수를 확인·수정하고 '검수 완료'로 바꾼다 */
 export async function verifyReviewAction(formData: FormData) {
-  const user = await requireRole("admin");
+  const user = await requireRole("team");
   const id = String(formData.get("id") || "");
   const r = await repo.getCodedReview(id);
   if (!r) redirect("/reviews");
@@ -1178,7 +1178,7 @@ export async function removeMediaAction(formData: FormData) {
 
 /** 엑셀·CSV를 올리면 검사하고 미리보기로 보낸다 (아직 적용 안 함) */
 export async function uploadSheetAction(formData: FormData) {
-  const user = await requireRole("admin");
+  const user = await requireRole("team");
   const f = formData.get("sheet");
   if (!(f instanceof File) || f.size === 0) redirect("/upload?error=" + encodeURIComponent("파일을 골라 주세요"));
   if (f.size > 10 * 1024 * 1024) redirect("/upload?error=" + encodeURIComponent("파일이 너무 커요 (10MB까지)"));
@@ -1196,7 +1196,7 @@ export async function uploadSheetAction(formData: FormData) {
 
 /** 미리보기한 시트를 새 버전으로 적용 */
 export async function applySheetAction(formData: FormData) {
-  const user = await requireRole("admin");
+  const user = await requireRole("team");
   const pending = await sheet.readPending(user.id);
   if (!pending) redirect("/upload?error=" + encodeURIComponent("미리보기할 파일이 없어요. 다시 올려 주세요."));
   const check = trends.checkSheet(trends.csvToTable(pending));
@@ -1215,14 +1215,14 @@ export async function applySheetAction(formData: FormData) {
 }
 
 export async function discardSheetAction() {
-  const user = await requireRole("admin");
+  const user = await requireRole("team");
   await sheet.savePending(user.id, "");
   redirect("/upload");
 }
 
 /** 예전 버전 또는 저장소 기본(data/curated.csv)으로 되돌리기 */
 export async function activateSheetAction(formData: FormData) {
-  await requireRole("admin");
+  await requireRole("team");
   const key = String(formData.get("key") || "");
   await sheet.activate(key === "repo" ? null : key);
   revalidatePath("/trends");
