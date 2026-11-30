@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { account } from "../src/index.js";
 import type { LLMClient } from "../src/llm/index.js";
 
-const ctx: account.LabContext = { activityName: "갤럭시 대학생 서포터즈", brand: "갤럭시", noticeWords: ["릴스", "카드뉴스"], trendStrong: ["분야 연결 경험"], profile: { username: "chae", name: "채령", interest: "자취 요리", source: "manual", at: "2026-11-26" } };
+const ctx: account.LabContext = { activityName: "갤럭시 대학생 서포터즈", brand: "갤럭시", noticeWords: ["릴스", "카드뉴스"], trendStrong: ["분야 연결 경험"], profile: { username: "supportlab", name: "서포트랩", interest: "자취 요리", source: "manual", at: "2026-11-26" } };
 
 const fake = (answer: unknown): LLMClient => ({ model: "fake-1", tier: "paid", complete: async () => ({ text: JSON.stringify(answer), model: "fake-1", inputTokens: 10, outputTokens: 20 }) }) as LLMClient;
 
@@ -30,7 +30,7 @@ describe("계정 실험실", () => {
   });
 
   it("중요한 단어: 조사 · 동사 · 흔한 말을 빼고 명사만", () => {
-    expect(account.extractKeywords("컴퓨터학과인데 레시피를 손글씨로 정리해요")).toEqual(["컴퓨터학과", "레시피", "손글씨"]);
+    expect(account.extractKeywords("경영학과인데 레시피를 손글씨로 정리해요")).toEqual(["경영학과", "레시피", "손글씨"]);
     expect(account.extractKeywords("자취 시작한 새내기")).toEqual(["자취", "새내기"]);
     expect(account.extractKeywords("사진 · 영상을 잘 찍어요")).toEqual(["사진", "영상"]);
     expect(account.extractKeywords("@cook_note 같은 밝은 분위기")).toEqual(["@cook_note", "분위기"]);
@@ -56,7 +56,7 @@ describe("계정 실험실", () => {
 
   it("AI 결과를 다듬고, 빠진 칸은 기본 결과로 채운다", async () => {
     const lab = filled(3);
-    const r = await account.brewWithLLM(lab, ctx, fake({ word: "자취 요리", identity: "자취 새내기에게 10분 요리를 알려 주는 계정", names: ["채령 | 자취 요리 기록", "x".repeat(50)], bios: [{ concept: "약속형", text: "가".repeat(200), why: "이유" }], pillars: [], steps: [], expand: { threads: "질문을 던져요", blog: "" }, fit: "연결돼요" }), "t");
+    const r = await account.brewWithLLM(lab, ctx, fake({ word: "자취 요리", identity: "자취 새내기에게 10분 요리를 알려 주는 계정", names: ["서포트랩 | 자취 요리 기록", "x".repeat(50)], bios: [{ concept: "약속형", text: "가".repeat(200), why: "이유" }], pillars: [], steps: [], expand: { threads: "질문을 던져요", blog: "" }, fit: "연결돼요" }), "t");
     expect(r.value.word).toBe("자취요리");
     expect(r.value.names[1]!.length).toBe(30);
     expect(r.value.bios[0]!.text.length).toBe(150);

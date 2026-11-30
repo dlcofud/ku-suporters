@@ -275,7 +275,7 @@ function Landing({ error, id, nick }: { error?: string; id?: string; nick?: stri
           </label>
           <label>
             <span className="lbl">닉네임 <span className="small muted" style={{ fontWeight: 400 }}>(선택 · 화면에 보이는 이름)</span></span>
-            <input type="text" name="nickname" defaultValue={nick} maxLength={20} placeholder="예: 채령" />
+            <input type="text" name="nickname" defaultValue={nick} maxLength={20} placeholder="예: 서포트랩" />
           </label>
           <SubmitButton pendingText="가입하는 중…">무료 크레딧 받고 시작하기</SubmitButton>
           <p className="small" style={{ margin: 0 }}>이미 계정이 있나요? <Link href="/login"><b>로그인</b></Link></p>

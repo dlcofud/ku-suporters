@@ -1,23 +1,23 @@
 import { describe, it, expect } from "vitest";
 import { blogIdOf, parseBlogRss, analyzeAccount, compareWithTrends, type TrendLike } from "../src/account/index.js";
 
-const RSS = `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>채령의 블로그</title>
-<item><title><![CDATA[삼성전자 갤럭시 버즈 한 달 사용기]]></title><link><![CDATA[https://blog.naver.com/chae_blog/2234?fromRss=true&trackingCode=rss]]></link><category><![CDATA[리뷰]]></category><pubDate>Sun, 22 Nov 2026 21:10:00 +0900</pubDate></item>
-<item><title>시험 기간 &amp; 도서관 루틴</title><link>https://blog.naver.com/chae_blog/2233</link><category>일상</category><pubDate>Sat, 31 Oct 2026 23:30:00 +0900</pubDate></item>
-<item><title>날짜 없는 글</title><link>https://blog.naver.com/chae_blog/1</link></item>
+const RSS = `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>서포트랩의 블로그</title>
+<item><title><![CDATA[삼성전자 갤럭시 버즈 한 달 사용기]]></title><link><![CDATA[https://blog.naver.com/supportlab_blog/2234?fromRss=true&trackingCode=rss]]></link><category><![CDATA[리뷰]]></category><pubDate>Sun, 22 Nov 2026 21:10:00 +0900</pubDate></item>
+<item><title>시험 기간 &amp; 도서관 루틴</title><link>https://blog.naver.com/supportlab_blog/2233</link><category>일상</category><pubDate>Sat, 31 Oct 2026 23:30:00 +0900</pubDate></item>
+<item><title>날짜 없는 글</title><link>https://blog.naver.com/supportlab_blog/1</link></item>
 </channel></rss>`;
 
 describe("블로그", () => {
   it("아이디를 여러 모양에서 꺼낸다", () => {
-    expect(blogIdOf("chae_blog")).toBe("chae_blog");
-    expect(blogIdOf("https://m.blog.naver.com/Chae_Blog/2234")).toBe("chae_blog");
-    expect(blogIdOf("blog.naver.com/chae_blog")).toBe("chae_blog");
+    expect(blogIdOf("supportlab_blog")).toBe("supportlab_blog");
+    expect(blogIdOf("https://m.blog.naver.com/Supportlab_Blog/2234")).toBe("supportlab_blog");
+    expect(blogIdOf("blog.naver.com/supportlab_blog")).toBe("supportlab_blog");
     expect(blogIdOf("이건 아님")).toBeNull();
   });
   it("RSS에서 제목·주소·한국 날짜·카테고리만 꺼낸다", () => {
     const posts = parseBlogRss(RSS);
     expect(posts).toHaveLength(2);
-    expect(posts[0]).toEqual({ title: "삼성전자 갤럭시 버즈 한 달 사용기", link: "https://blog.naver.com/chae_blog/2234", date: "2026-11-22", category: "리뷰" });
+    expect(posts[0]).toEqual({ title: "삼성전자 갤럭시 버즈 한 달 사용기", link: "https://blog.naver.com/supportlab_blog/2234", date: "2026-11-22", category: "리뷰" });
     expect(posts[1]!.title).toBe("시험 기간 & 도서관 루틴");
   });
 });
