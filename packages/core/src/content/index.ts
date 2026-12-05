@@ -275,6 +275,8 @@ export function matchClips(scenes: Scene[], clips: UploadedClip[]): { matches: C
 /* 편집 계획                                                            */
 /* ------------------------------------------------------------------ */
 
+import { TRANSITIONS, TRANSITION_SEC, type EditDirection, type SceneDirection } from "./direction.js";
+
 export interface EditSegment {
   clipPath: string;
   start: number;
@@ -283,6 +285,8 @@ export interface EditSegment {
   caption: string;
   /** 이 구간을 고른 이유 (구간 분석을 했을 때만) */
   reason?: string;
+  /** 장면 순서 (0부터, 연출을 찾을 때) */
+  sceneOrder?: number;
 }
 
 export interface EditPlan {
@@ -291,12 +295,14 @@ export interface EditPlan {
   fps: number;
   segments: EditSegment[];
   totalSec: number;
+  /** AI(또는 사람)가 정한 편집 연출. 없으면 예전처럼 검은 여백 + 반투명 상자 자막 + 컷 */
+  direction?: EditDirection;
 }
 
 /** 릴스 API 업로드를 고려해 최대 90초로 제한한다. */
 export const MAX_REELS_SEC = 90;
 
-export function buildEditPlan(matches: ClipMatch[], opts: { captions?: boolean; fps?: number } = {}): EditPlan {
+export function buildEditPlan(matches: ClipMatch[], opts: { captions?: boolean; fps?: number; direction?: EditDirection } = {}): EditPlan {
   const segments: EditSegment[] = [];
   for (const m of matches) {
     if (!m.clip) continue;
@@ -313,7 +319,7 @@ export function buildEditPlan(matches: ClipMatch[], opts: { captions?: boolean; 
       // 특징이 없으면 클립 가운데 부분을 쓴다(시작·끝의 흔들림을 피함)
       start = Math.max(0, Math.round(((m.clip.durationSec - duration) / 2) * 10) / 10);
     }
-    segments.push({ clipPath: m.clip.path, start, duration, hasAudio: m.clip.hasAudio, caption: opts.captions === false ? "" : m.scene.onScreenText, reason });
+    segments.push({ clipPath: m.clip.path, start, duration, hasAudio: m.clip.hasAudio, caption: opts.captions === false ? "" : m.scene.onScreenText, reason, sceneOrder: matches.indexOf(m) });
   }
   let total = 0;
   const capped: EditSegment[] = [];
@@ -323,7 +329,38 @@ export function buildEditPlan(matches: ClipMatch[], opts: { captions?: boolean; 
     capped.push({ ...s, duration: d });
     total += d;
   }
-  return { width: 1080, height: 1920, fps: opts.fps ?? 30, segments: capped, totalSec: Math.round(total * 10) / 10 };
+  const plan: EditPlan = { width: 1080, height: 1920, fps: opts.fps ?? 30, segments: capped, totalSec: Math.round(total * 10) / 10, ...(opts.direction ? { direction: opts.direction } : {}) };
+  // 전환이 겹치는 만큼 전체 길이가 줄어든다
+  plan.totalSec = Math.round(timeline(plan).total * 10) / 10;
+  return plan;
+}
+
+/** 장면 연출 (없으면 기본: 컷·확대 없음) */
+function sceneDir(plan: EditPlan, seg: EditSegment): SceneDirection {
+  return plan.direction?.scenes[seg.sceneOrder ?? -1] ?? { transition: "cut", zoom: "none", emphasis: "" };
+}
+
+/** 전환 길이: 앞뒤 구간보다 길 수 없다 */
+function transitionSec(plan: EditPlan, i: number): number {
+  if (i === 0) return 0;
+  const seg = plan.segments[i]!;
+  const t = sceneDir(plan, seg).transition;
+  if (t === "cut" || !TRANSITIONS[t]?.xfade) return 0;
+  return Math.min(TRANSITION_SEC, seg.duration / 3, plan.segments[i - 1]!.duration / 3);
+}
+
+/** 구간마다 결과 영상에서 시작하는 시각 (전환으로 겹치는 만큼 앞당겨짐) */
+export function timeline(plan: EditPlan): { starts: number[]; overlaps: number[]; total: number } {
+  const starts: number[] = [];
+  const overlaps: number[] = [];
+  let L = 0;
+  plan.segments.forEach((seg, i) => {
+    const d = transitionSec(plan, i);
+    overlaps.push(d);
+    starts.push(L - d);
+    L += seg.duration - d;
+  });
+  return { starts, overlaps, total: L };
 }
 
 /* ------------------------------------------------------------------ */
@@ -347,14 +384,15 @@ function escFilterPath(p: string): string {
  * - 소리가 없는 클립은 무음 트랙을 만들어 끼운다(concat은 모든 조각에 오디오가 있어야 함).
  * - 자막은 따옴표·콜론 이스케이프 문제를 피하려고 textfile 로 넘긴다.
  */
-export function buildFfmpegJob(plan: EditPlan, opts: { outPath: string; fontFile: string; workDir: string }): FfmpegJob {
+export function buildFfmpegJob(plan: EditPlan, opts: { outPath: string; fontFile: string; workDir: string; encoder?: string }): FfmpegJob {
   if (plan.segments.length === 0) throw new Error("편집할 영상이 없어요");
   const args: string[] = ["-y", "-hide_banner", "-loglevel", "error"];
   const files: FfmpegJob["files"] = [];
   const filters: string[] = [];
-  const concatInputs: string[] = [];
   let inputIdx = 0;
   const { width: W, height: H, fps } = plan;
+  const bg = plan.direction?.background ?? "black";
+  const tl = timeline(plan);
 
   plan.segments.forEach((seg, i) => {
     args.push("-ss", String(seg.start), "-t", String(seg.duration), "-i", seg.clipPath);
@@ -366,14 +404,51 @@ export function buildFfmpegJob(plan: EditPlan, opts: { outPath: string; fontFile
       args.push("-f", "lavfi", "-t", String(seg.duration), "-i", "anullsrc=r=44100:cl=stereo");
       aLabel = `${inputIdx++}:a`;
     }
-    let v = `[${vIn}:v]scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=${fps},format=yuv420p`;
-    filters.push(`${v}[v${i}]`);
+    // 9:16 맞추기: 흐린 배경(같은 영상을 꽉 채워 흐리게) 또는 단색 여백
+    if (bg === "blur") {
+      filters.push(`[${vIn}:v]split=2[f${i}][b${i}]`);
+      filters.push(`[b${i}]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},gblur=sigma=28,eq=brightness=-0.08[bb${i}]`);
+      filters.push(`[f${i}]scale=${W}:${H}:force_original_aspect_ratio=decrease[ff${i}]`);
+      filters.push(`[bb${i}][ff${i}]overlay=(W-w)/2:(H-h)/2[c${i}]`);
+    } else {
+      filters.push(`[${vIn}:v]scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2:color=${bg}[c${i}]`);
+    }
+    // 천천히 확대·축소 (8%)
+    const z = sceneDir(plan, seg).zoom;
+    const D = Math.max(0.1, seg.duration);
+    const zoomF = z === "in" ? `scale=w='trunc(${W}*(1+0.08*t/${D})/2)*2':h=-2:eval=frame,crop=${W}:${H},` : z === "out" ? `scale=w='trunc(${W}*(1.08-0.08*t/${D})/2)*2':h=-2:eval=frame,crop=${W}:${H},` : "";
+    filters.push(`[c${i}]${zoomF}setsar=1,fps=${fps},format=yuv420p,settb=AVTB[v${i}]`);
     filters.push(`[${aLabel}]aresample=44100,aformat=channel_layouts=stereo,atrim=0:${seg.duration},asetpts=PTS-STARTPTS[a${i}]`);
-    concatInputs.push(`[v${i}][a${i}]`);
   });
-  // 자막: 이어 붙인 영상 위에 ASS 자막을 한 번에 입힌다 (libass — 한글 글꼴은 fontsdir로 지정)
+  // 이어 붙이기: 컷은 concat, 전환은 xfade(영상) + acrossfade(소리)
   const captioned = plan.segments.some((s) => s.caption);
-  filters.push(`${concatInputs.join("")}concat=n=${plan.segments.length}:v=1:a=1[${captioned ? "vcat" : "vout"}][aout]`);
+  const vOut = captioned ? "vcat" : "vout";
+  if (plan.segments.length === 1) {
+    filters.push(`[v0]null[${vOut}]`, `[a0]anull[aout]`);
+  } else if (tl.overlaps.every((d) => d === 0)) {
+    filters.push(`${plan.segments.map((_, i) => `[v${i}][a${i}]`).join("")}concat=n=${plan.segments.length}:v=1:a=1[${vOut}][aout]`);
+  } else {
+    let cv = "v0";
+    let ca = "a0";
+    let L = plan.segments[0]!.duration;
+    for (let i = 1; i < plan.segments.length; i++) {
+      const last = i === plan.segments.length - 1;
+      const nv = last ? vOut : `xv${i}`;
+      const na = last ? "aout" : `xa${i}`;
+      const d = tl.overlaps[i]!;
+      if (d === 0) {
+        filters.push(`[${cv}][v${i}]concat=n=2:v=1:a=0[${nv}]`, `[${ca}][a${i}]concat=n=2:v=0:a=1[${na}]`);
+        L += plan.segments[i]!.duration;
+      } else {
+        const t = TRANSITIONS[sceneDir(plan, plan.segments[i]!).transition].xfade!;
+        filters.push(`[${cv}][v${i}]xfade=transition=${t}:duration=${d.toFixed(3)}:offset=${(L - d).toFixed(3)}[${nv}]`, `[${ca}][a${i}]acrossfade=d=${d.toFixed(3)}[${na}]`);
+        L += plan.segments[i]!.duration - d;
+      }
+      cv = nv;
+      ca = na;
+    }
+  }
+  // 자막: 이어 붙인 영상 위에 ASS 자막을 한 번에 입힌다 (libass — 한글 글꼴은 fontsdir로 지정)
   if (captioned) {
     const ass = `${opts.workDir.replace(/\/$/, "")}/captions.ass`;
     files.push({ path: ass, content: buildAss(plan, fontFamily(opts.fontFile)) });
@@ -381,10 +456,12 @@ export function buildFfmpegJob(plan: EditPlan, opts: { outPath: string; fontFile
     const dir = slash > 0 ? opts.fontFile.slice(0, slash) : slash === 0 ? "/" : ".";
     filters.push(`[vcat]ass='${escFilterPath(ass)}':fontsdir='${escFilterPath(dir)}'[vout]`);
   }
+  const enc = opts.encoder ?? "libx264";
+  const vcodec = enc === "h264_nvenc" ? ["-c:v", "h264_nvenc", "-preset", "p4", "-cq", "23", "-b:v", "0"] : ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23"];
   args.push(
     "-filter_complex", filters.join(";"),
     "-map", "[vout]", "-map", "[aout]",
-    "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
+    ...vcodec, "-pix_fmt", "yuv420p",
     "-c:a", "aac", "-b:a", "128k",
     "-movflags", "+faststart",
     opts.outPath,
@@ -405,21 +482,46 @@ function assTime(sec: number): string {
   return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}.${String(c).padStart(2, "0")}`;
 }
 
-/** 장면별 화면 자막을 ASS 자막 파일로 만든다 (하단 28% 위치, 반투명 검은 상자). */
+/** #RRGGBB → ASS 색 (&H00BBGGRR) */
+function assColor(hex: string, alpha = "00"): string {
+  const h = hex.replace("#", "");
+  return `&H${alpha}${h.slice(4, 6)}${h.slice(2, 4)}${h.slice(0, 2)}`.toUpperCase();
+}
+
+/** 장면별 화면 자막을 ASS 자막 파일로 만든다. 연출이 있으면 자막 모양·위치·강조 단어·등장 효과를 그대로 적용한다. */
 export function buildAss(plan: EditPlan, family: string): string {
   const esc = (t: string) => t.replace(/\\/g, "\\\\").replace(/[{}]/g, "").replace(/\r?\n/g, "\\N");
-  let t = 0;
+  const dir = plan.direction;
+  const style = dir?.captionStyle ?? "box";
+  const pos = dir?.captionPos ?? "bottom";
+  const accent = assColor(dir?.accent ?? "#FFE45C");
+  const align = pos === "top" ? 8 : pos === "middle" ? 5 : 2;
+  const marginV = pos === "top" ? Math.round(plan.height * 0.12) : pos === "middle" ? 0 : Math.round(plan.height * 0.22);
+  // 모양별: 크기, 테두리 방식(1=외곽선, 3=상자), 외곽선 두께, 그림자, 굵게
+  const look = {
+    box: { size: 64, border: 3, outline: 18, shadow: 0, bold: -1, outlineColour: "&H73000000", back: "&H73000000" },
+    pop: { size: 88, border: 1, outline: 7, shadow: 3, bold: -1, outlineColour: "&H00000000", back: "&H80000000" },
+    highlight: { size: 76, border: 1, outline: 5, shadow: 2, bold: -1, outlineColour: "&H00000000", back: "&H80000000" },
+    minimal: { size: 50, border: 1, outline: 2, shadow: 1, bold: 0, outlineColour: "&H60000000", back: "&H80000000" },
+  }[style];
+  const tl = timeline(plan);
   const events: string[] = [];
-  for (const seg of plan.segments) {
-    if (seg.caption) events.push(`Dialogue: 0,${assTime(t)},${assTime(t + seg.duration)},Cap,,0,0,0,,${esc(seg.caption)}`);
-    t += seg.duration;
-  }
+  plan.segments.forEach((seg, i) => {
+    if (!seg.caption) return;
+    const start = tl.starts[i]! + tl.overlaps[i]! / 2;
+    const end = (tl.starts[i + 1] ?? tl.total) + (tl.overlaps[i + 1] ?? 0) / 2;
+    let text = esc(seg.caption);
+    const emph = dir ? sceneDir(plan, seg).emphasis : "";
+    if (emph && (style === "highlight" || style === "pop") && text.includes(emph)) text = text.replace(emph, `{\\c${accent}}${emph}{\\c&H00FFFFFF&}`);
+    // 등장 효과: pop은 작게 시작해 톡, highlight는 살짝, minimal은 서서히
+    const fx = style === "pop" ? "{\\fscx60\\fscy60\\t(0,140,\\fscx108\\fscy108)\\t(140,220,\\fscx100\\fscy100)}" : style === "highlight" ? "{\\fscx85\\fscy85\\t(0,160,\\fscx100\\fscy100)}" : style === "minimal" ? "{\\fad(200,150)}" : "";
+    events.push(`Dialogue: 0,${assTime(start)},${assTime(Math.max(start + 0.3, end))},Cap,,0,0,0,,${fx}${text}`);
+  });
   return [
     "[Script Info]", "ScriptType: v4.00+", `PlayResX: ${plan.width}`, `PlayResY: ${plan.height}`, "WrapStyle: 0", "",
     "[V4+ Styles]",
     "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-    // BorderStyle 3 = 글자 뒤 상자, BackColour/OutlineColour = 검은색 45% 투명
-    `Style: Cap,${family},64,&H00FFFFFF,&H00FFFFFF,&H73000000,&H73000000,-1,0,0,0,100,100,0,0,3,18,0,2,80,80,${Math.round(plan.height * 0.22)},1`,
+    `Style: Cap,${family},${look.size},&H00FFFFFF,&H00FFFFFF,${look.outlineColour},${look.back},${look.bold},0,0,0,100,100,0,0,${look.border},${look.outline},${look.shadow},${align},80,80,${marginV},1`,
     "",
     "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
     ...events, "",
@@ -438,5 +540,7 @@ export function draftCaption(input: ScenePlanInput, scenes: Scene[], hashtags: s
 }
 
 export * from "./ai.js";
+export * from "./direction.js";
+export * from "./review.js";
 export * from "./feed.js";
 export * from "./blog.js";

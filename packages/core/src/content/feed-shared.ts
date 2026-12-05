@@ -97,12 +97,15 @@ export function cardChecks(deck: CardDeck): string[] {
   return out;
 }
 
-export type PostMode = "photo" | "card";
+export type PostMode = "photo" | "card" | "carousel";
+/** 사진처럼 첫 장 위에 문구를 얹는 모드 */
+export const isPhotoLike = (m: PostMode) => m === "photo" || m === "carousel";
 export type OverlayPos = "top" | "bottom" | "center";
 
 export const POST_MODES: { id: PostMode; name: string; desc: string }[] = [
   { id: "photo", name: "사진 + 문구", desc: "인상적인 사진 한 장 위에 짧은 문구. 설명은 캡션에" },
   { id: "card", name: "카드 한 장", desc: "글씨 중심 카드 한 장. 설명은 캡션에" },
+  { id: "carousel", name: "캐러셀 (여러 장)", desc: "사진 2~10장을 넘겨 보게. 첫 장에만 짧은 문구, 설명은 캡션에" },
 ];
 
 /** 사진 위 문구 최대 글자 수 (이미지의 10~25%를 넘지 않게) */
@@ -128,8 +131,8 @@ export interface PostPlan {
 export function postChecks(p: Pick<PostPlan, "mode" | "headline" | "sub" | "body" | "caption">): string[] {
   const out: string[] = [];
   const h = [...p.headline].length;
-  if (p.mode === "photo" && h > HEADLINE_MAX) out.push(`사진 위 문구가 ${h}자예요. 글자가 사진을 많이 가리면 반응이 떨어져요 (${HEADLINE_MAX}자 안 추천).`);
-  if (p.mode === "photo" && [...p.sub].length > SUB_MAX) out.push(`작은 문구는 ${SUB_MAX}자 안이 좋아요.`);
+  if (isPhotoLike(p.mode) && h > HEADLINE_MAX) out.push(`사진 위 문구가 ${h}자예요. 글자가 사진을 많이 가리면 반응이 떨어져요 (${HEADLINE_MAX}자 안 추천).`);
+  if (isPhotoLike(p.mode) && [...p.sub].length > SUB_MAX) out.push(`작은 문구는 ${SUB_MAX}자 안이 좋아요.`);
   if (p.mode === "card" && [...p.body].length > SINGLE_BODY_MAX) out.push(`카드 본문이 길어요. 자세한 설명은 캡션으로 옮겨 보세요 (${SINGLE_BODY_MAX}자 안).`);
   const first = p.caption.split("\n")[0] ?? "";
   if ([...first].length > 40) out.push("캡션 첫 줄이 길어요. '더 보기' 전에 보이는 첫 줄에 핵심만 넣어 보세요.");

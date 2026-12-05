@@ -10,6 +10,9 @@ import { captionAction, saveCaptionAction, uploadClipsAction, renderAction, sche
 import { CardStudio } from "@/components/CardStudio";
 import { PostStudio } from "@/components/PostStudio";
 import { BlogStudio } from "@/components/BlogStudio";
+import { DirectionPanel } from "@/components/DirectionPanel";
+import { FirstCommentFields } from "@/components/FirstCommentFields";
+import { TrackLinks } from "@/components/TrackLinks";
 import { imgPath } from "@/lib/publicUrl";
 import { CopyButton } from "@/components/CopyButton";
 import { llmStatus } from "@/lib/llm";
@@ -24,7 +27,7 @@ const ERR: Record<string, string> = {
   noclips: "편집할 영상이 없어요. 장면별 영상을 먼저 올려 주세요.",
   render: "영상 편집에 실패했어요. 서버에 ffmpeg가 설치되어 있는지 확인해 주세요.",
 };
-const STATUS: Record<string, string> = { scheduled: "예약됨", container_created: "인스타 처리 중", ready: "게시 대기", published: "게시 완료", failed: "실패", canceled: "취소됨" };
+const STATUS: Record<string, string> = { scheduled: "예약됨", container_created: "인스타 처리 중", ready: "게시 대기", commenting: "게시됨 · 댓글 대기", published: "게시 완료", failed: "실패", canceled: "취소됨" };
 
 /** 지나온 단계는 접어 둔다: 제목 줄만 보이고 누르면 펼쳐진다 */
 function FoldHead({ title, note }: { title: string; note?: string }) {
@@ -94,9 +97,9 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
               {posts.map((p) => (
                 <tr key={p.id}>
                   <td>{new Date(p.publishAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })}</td>
-                  <td><span className={`tag ${p.status === "published" ? "k-post" : p.status === "failed" ? "k-dead" : "k-reels"}`}>{STATUS[p.status]}</span></td>
-                  <td className="small muted">{p.log.map((l) => l.message).join(" → ")}</td>
-                  <td>{p.status !== "published" && p.status !== "canceled" && <form action={cancelPostAction}><input type="hidden" name="postId" value={p.id} /><button className="btn warn" type="submit">취소</button></form>}</td>
+                  <td><span className={`tag ${p.status === "published" || p.status === "commenting" ? "k-post" : p.status === "failed" ? "k-dead" : "k-reels"}`}>{STATUS[p.status]}</span></td>
+                  <td className="small muted">{p.log.map((l) => l.message).join(" → ")}{p.firstComment && <><br />💬 첫 댓글 {p.firstComment.status === "done" ? "달림" : p.firstComment.status === "failed" ? `실패 · ${p.firstComment.error ?? ""}` : `예약 (${p.firstComment.delayMin ? `게시 ${p.firstComment.delayMin}분 뒤` : "게시 직후"})`}</>}</td>
+                  <td>{p.status !== "published" && p.status !== "canceled" && p.status !== "failed" && <form action={cancelPostAction}><input type="hidden" name="postId" value={p.id} /><button className="btn warn" type="submit">{p.status === "commenting" ? "댓글 취소" : "취소"}</button></form>}</td>
                 </tr>
               ))}
             </tbody>
@@ -143,6 +146,7 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
               position: item.photo?.position ?? "bottom",
               themeId: item.photo?.themeId ?? "paper",
               image: item.photo?.imageKey ? { key: item.photo.imageKey, url: imgPath(item.photo.imageKey) } : undefined,
+              images: item.photo?.imageKeys ? urls(item.photo.imageKeys) : undefined,
               caption: item.caption ?? "",
               experience: item.idea ?? "",
             }}
@@ -162,6 +166,7 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
           />
         )}
         {fmt !== "blog" && postsSection}
+        <TrackLinks userId={user.id} planItemId={item.id} saved={sp.saved === "link"} />
       </Fragment>
     );
   }
@@ -291,12 +296,13 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
         <form action={renderAction} className="card">
           <input type="hidden" name="planItemId" value={item.id} />
           <h2>③ 자동 편집</h2>
-          <span className="small muted">장면마다 움직임·말소리를 재서 장면에 맞는 구간을 고르고, 9:16으로 맞추고, 화면 자막을 넣어 하나의 릴스로 만들어요 (오픈소스 ffmpeg).{!match.ready && " 빠진 장면은 건너뛰어요."}</span>
+          <span className="small muted">장면마다 움직임·말소리를 재서 장면에 맞는 구간을 고르고, 아래 연출(자막 모양·장면 전환·확대·배경)대로 9:16 릴스 한 편으로 만들어요.{!match.ready && " 빠진 장면은 건너뛰어요."}</span>
+          <DirectionPanel planItemId={item.id} scenes={(scenes ?? []).map((s) => ({ role: s.role, onScreenText: s.onScreenText, durationSec: s.durationSec }))} initial={item.direction} aiLabel={ai.mode === "demo" ? "(AI 미연결: 기본 연출)" : `${ai.label} · 10초 안팎`} />
           <div className="row">
             <label className="check"><input type="checkbox" name="captions" value="on" defaultChecked />화면 자막 넣기</label>
             <SubmitButton pendingText="편집하는 중…">{renders.length ? "다시 편집하기" : "편집하기"}</SubmitButton>
           </div>
-          <PendingNote steps={["클립마다 움직임과 소리를 재고 있어요", "장면에 맞는 구간을 고르고 있어요", "9:16으로 맞추고 자막을 넣고 있어요", "릴스 한 편으로 이어 붙이고 있어요"]} hint="15초 릴스 기준 보통 20초~1분 걸려요." />
+          <PendingNote steps={["클립마다 움직임과 소리를 재고 있어요", "장면에 맞는 구간을 고르고 있어요", "배경·확대를 입히고 있어요", "장면 전환과 자막을 넣고 있어요", "릴스 한 편으로 이어 붙이고 있어요"]} hint="15초 릴스 기준 보통 20초~1분 걸려요." />
         </form>
         </details>
       )}
@@ -348,6 +354,7 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
             <h2>예약 게시</h2>
             <label>캡션 (빈칸은 직접 채워 주세요)<textarea name="caption" defaultValue={caption} /></label>
             <label>게시 시각 (한국 시간)<input type="datetime-local" name="publishAt" defaultValue={defaultAt} required /></label>
+            <FirstCommentFields connected={!!user.ig} />
             {!user.ig && <div className="note">인스타 계정을 연결하지 않아 <b>데모 게시</b>로 동작해요. 실제 게시는 <Link href="/account">SNS → 계정 관리</Link>에서 연결해 주세요.</div>}
             <SubmitButton pendingText="예약하는 중…">예약하기</SubmitButton>
           </form>
@@ -356,6 +363,7 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
       ))}
 
       {postsSection}
+      <TrackLinks userId={user.id} planItemId={item.id} saved={sp.saved === "link"} />
     </Fragment>
   );
 }

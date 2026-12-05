@@ -19,7 +19,7 @@ import type { ContentBrief, AiResult } from "./ai.js";
 import { inventedNumbers } from "./ai.js";
 import {
   CAROUSEL_MAX, CARD_MIN, COVER_MAX, TITLE_MAX, BODY_MAX, CARD_TYPES, slideRoles, HEADLINE_MAX, SUB_MAX, SINGLE_BODY_MAX,
-  type CardType, type CardSlide, type CardDeck, type PostMode, type PostPlan,
+  type CardType, type CardSlide, type CardDeck, type PostMode, type PostPlan, isPhotoLike,
 } from "./feed-shared.js";
 export * from "./feed-shared.js";
 
@@ -202,8 +202,9 @@ const POST_SCHEMA = {
 export function buildPostPrompt(brief: ContentBrief, mode: PostMode, experience: string, hashtags: string[], count: number): { system: string; user: string } {
   const system = [
     "당신은 대학생 서포터즈의 인스타그램 한 장 게시물을 같이 만드는 에디터입니다. JSON으로만 답합니다.",
-    mode === "photo"
+    isPhotoLike(mode)
       ? [
+          ...(mode === "carousel" ? [`- 여러 장 게시물(캐러셀)입니다. pick은 첫 장(표지)으로 쓸 사진. 나머지는 넘겨 보는 장이에요.`] : []),
           `- 사진 ${count}장(0번부터) 중 피드에서 가장 눈길을 끌 사진 하나를 pick으로 고르고, why에 이유를 15자 안팎으로.`,
           `- headline: 사진 위에 얹을 짧은 문구 ${HEADLINE_MAX}자 이내. 사진을 설명하지 말고 궁금하게 하거나 한마디로 정리. 글자가 사진을 가리면 반응이 떨어지므로 짧게.`,
           `- sub: 작은 보조 문구 ${SUB_MAX}자 이내 (없어도 됨).`,
@@ -238,7 +239,7 @@ export function normalizePost(raw: unknown, mode: PostMode, count: number): (Pos
     mode,
     pick: Number.isInteger(pk) && pk >= 0 && pk < count ? pk : 0,
     headline,
-    sub: mode === "photo" ? clip(o.sub, 40) : "",
+    sub: isPhotoLike(mode) ? clip(o.sub, 40) : "",
     body: mode === "card" ? (typeof o.body === "string" ? o.body.trim().slice(0, 200) : "") : "",
     position: mode === "card" ? "center" : pos,
     caption,
@@ -278,7 +279,7 @@ export async function postAI(
     tier: llm.tier,
     note,
   });
-  if (mode === "photo" && !images.length) return fallback("사진을 먼저 올려 주세요.");
+  if (isPhotoLike(mode) && !images.length) return fallback("사진을 먼저 올려 주세요.");
   const { system, user } = buildPostPrompt(brief, mode, experience, hashtags, images.length);
   let res;
   try {

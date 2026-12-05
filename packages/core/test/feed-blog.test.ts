@@ -151,3 +151,45 @@ describe("게시: 여러 장(캐러셀)", () => {
     expect(ps[0]!.log.map((l) => l.message)).toContain("이미지 처리 완료");
   });
 });
+
+describe("게시: 첫 댓글 자동 달기", () => {
+  const now = new Date("2026-12-01T00:00:00Z");
+  const base = { id: "p2", userId: "u", igUserId: "ig", caption: "c", publishAt: "2026-12-01T01:00:00Z", mediaType: "REELS" as const, mediaUrl: "https://a/v.mp4" };
+  const run = async (mock: MockPublisher, p: ScheduledPost, at: string, n = 4) => {
+    let ps = [p];
+    for (let i = 0; i < n; i++) {
+      ps = await tick(ps, new Date(at), mock, async () => "tok");
+      if (ps[0]!.status === "container_created") mock.statuses.set(ps[0]!.containerId!, "FINISHED");
+    }
+    return ps[0]!;
+  };
+  it("게시 후 정한 시간이 지나면 댓글을 단다", async () => {
+    const mock = new MockPublisher();
+    const p = schedulePost({ ...base, firstComment: { text: "#서포터즈 더 보기는 프로필 링크", delayMin: 30, status: "pending" } }, now);
+    const a = await run(mock, p, "2026-12-01T01:01:00Z");
+    expect(a.status).toBe("commenting");
+    expect(mock.comments).toHaveLength(0);
+    const b = await run(mock, a, "2026-12-01T01:32:00Z", 1);
+    expect(b.status).toBe("published");
+    expect(b.firstComment!.status).toBe("done");
+    expect(mock.comments[0]!.message).toContain("#서포터즈");
+  });
+  it("댓글 권한이 없으면 게시물은 성공으로 두고 댓글만 실패 + 다시 연결 안내", async () => {
+    const mock = new MockPublisher();
+    mock.failComment = true;
+    const p = schedulePost({ ...base, firstComment: { text: "hi", delayMin: 0, status: "pending" } }, now);
+    const a = await run(mock, p, "2026-12-01T01:01:00Z");
+    expect(a.status).toBe("published");
+    expect(a.firstComment!.status).toBe("failed");
+    expect(a.firstComment!.error).toContain("다시 연결");
+  });
+  it("댓글 대기 중 취소하면 댓글만 취소", async () => {
+    const { cancelPost } = await import("../src/publish/index.js");
+    const mock = new MockPublisher();
+    const p = schedulePost({ ...base, firstComment: { text: "hi", delayMin: 60, status: "pending" } }, now);
+    const a = await run(mock, p, "2026-12-01T01:01:00Z");
+    const c = cancelPost(a, new Date("2026-12-01T01:05:00Z"));
+    expect(c.status).toBe("published");
+    expect(c.firstComment!.status).toBe("failed");
+  });
+});

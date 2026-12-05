@@ -1,4 +1,5 @@
 "use client";
+import { ReviewList, type ReviewIssue } from "./ReviewList";
 
 import { useState } from "react";
 import * as content from "@supportlab/core/content/shared";
@@ -25,6 +26,7 @@ export function BlogStudio(p: Props) {
   const [ask, setAsk] = useState("");
   const [busy, setBusy] = useState("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [review, setReview] = useState<ReviewIssue[]>([]);
   const [saved, setSaved] = useState(true);
 
   const m = (patch: Partial<content.BlogMission>) => {
@@ -57,11 +59,12 @@ export function BlogStudio(p: Props) {
     setBusy("원고 쓰는 중… (30초~1분)");
     setMsg(null);
     try {
-      const r = await postJson<{ draft: content.BlogDraft; mission: content.BlogMission; question: string; note?: string; source: string }>("/api/studio/blog", { planItemId: p.planItemId, mission, experience, guide, photoKeys: photos.map((x) => x.key) });
+      const r = await postJson<{ review?: ReviewIssue[]; draft: content.BlogDraft; mission: content.BlogMission; question: string; note?: string; source: string }>("/api/studio/blog", { planItemId: p.planItemId, mission, experience, guide, photoKeys: photos.map((x) => x.key) });
       setDraft(r.draft);
       setMission(r.mission);
       setAsk(r.question);
       setSaved(true);
+      setReview(r.review ?? []);
       setMsg({ ok: r.source === "ai", text: r.note ?? "원고를 썼어요. 아래 점검 결과를 보고 고쳐 주세요." });
     } catch (e) {
       setMsg({ ok: false, text: (e as Error).message });
@@ -137,6 +140,7 @@ export function BlogStudio(p: Props) {
 
       {busy && <div className="pending" role="status"><i className="spin" aria-hidden="true" />{busy}</div>}
       {msg && <div className={`note small ${msg.ok ? "" : "warn"}`} role="status">{msg.text}</div>}
+      <ReviewList issues={review} />
 
       {live && draft && (
         <section className="card">

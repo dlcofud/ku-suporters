@@ -27,6 +27,7 @@ import { getLLM, llmStatus } from "./llm";
 import { publisherFor } from "./publisher";
 import { publicBase, fixDemoUrls, imgPath, signKey } from "./publicUrl";
 import { hit, clientIp, LIMITS } from "./ratelimit";
+import { makeCode, checkTarget } from "./track";
 import { loadRoleConfig, saveRoleConfig, envRoleLists } from "./roles";
 import { ffmpegPath, captionFont } from "./ffmpeg";
 import { withCredits, briefFor } from "./aiwork";
@@ -650,13 +651,24 @@ export async function renderAction(formData: FormData) {
   const m = content.matchClips(scenes, local);
   const font = captionFont();
   if (!font) redirect(`/studio?item=${planItemId}&error=font`);
-  const plan = content.buildEditPlan(m.matches, { captions: formData.get("captions") !== "off" });
+  // 편집 연출: 저장해 둔 것(AI가 정했거나 사람이 고친 것) → 없으면 트렌드 형식에 맞춘 기본 연출
+  const act = await currentActivity(user.id);
+  const item = act?.plan?.items.find((i) => i.id === planItemId);
+  const dScenes = scenes.map((s) => ({ role: s.role, onScreenText: s.onScreenText, durationSec: s.durationSec }));
+  const direction = formData.get("direction") === "off" ? undefined : item?.direction?.scenes.length === scenes.length ? item.direction : content.fallbackDirection(dScenes, item?.shoot?.format, item?.product ?? "", item?.shoot?.analysis?.palette?.[0]);
+  const plan = content.buildEditPlan(m.matches, { captions: formData.get("captions") !== "off", direction });
   if (plan.segments.length === 0) redirect(`/studio?item=${planItemId}&error=noclips`);
   const id = newId("r");
   const out = join(WORK_DIR, `${id}.mp4`);
   await mkdir(WORK_DIR, { recursive: true });
+  // 기본은 CPU(libx264). FFMPEG_ENCODER로 다른 인코더를 줄 수 있고, 실패하면 CPU로 다시 시도
+  const encoder = process.env.FFMPEG_ENCODER || "libx264";
   try {
-    await renderWithFfmpeg(plan, { outPath: out, fontFile: font!, workDir: join(WORK_DIR, id), ffmpegPath: ffmpegPath() });
+    await renderWithFfmpeg(plan, { outPath: out, fontFile: font!, workDir: join(WORK_DIR, id), ffmpegPath: ffmpegPath(), encoder }).catch(async (e) => {
+      if (encoder === "libx264") throw e;
+      console.error("[render] GPU 인코더 실패, CPU로 다시", e);
+      await renderWithFfmpeg(plan, { outPath: out, fontFile: font!, workDir: join(WORK_DIR, id), ffmpegPath: ffmpegPath(), encoder: "libx264" });
+    });
   } catch (e) {
     console.error("[render]", e);
     redirect(`/studio?item=${planItemId}&error=render`);
@@ -668,6 +680,15 @@ export async function renderAction(formData: FormData) {
 }
 
 /* ---------------- 예약 게시 ---------------- */
+
+/** 폼의 '첫 댓글 자동 달기' 칸 → 예약에 붙일 댓글 */
+function firstCommentOf(formData: FormData): publish.FirstComment | undefined {
+  const text = String(formData.get("firstComment") || "").trim().slice(0, publish.COMMENT_MAX);
+  if (!text) return undefined;
+  const d = Number(formData.get("commentDelay"));
+  const delayMin = (publish.COMMENT_DELAYS as readonly number[]).includes(d) ? d : 0;
+  return { text, delayMin, status: "pending" };
+}
 
 export async function scheduleAction(formData: FormData) {
   const user = await requireUser();
@@ -682,7 +703,7 @@ export async function scheduleAction(formData: FormData) {
   let error: string | undefined;
   try {
     post = publish.schedulePost(
-      { id: newId("post"), userId: user.id, igUserId: user.ig?.userId ?? "demo", planItemId: r.planItemId, mediaType: "REELS", mediaUrl, caption: String(formData.get("caption") || ""), publishAt },
+      { id: newId("post"), userId: user.id, igUserId: user.ig?.userId ?? "demo", planItemId: r.planItemId, mediaType: "REELS", mediaUrl, caption: String(formData.get("caption") || ""), publishAt, firstComment: firstCommentOf(formData) },
       new Date(),
     );
   } catch (e) {
@@ -701,7 +722,7 @@ export async function scheduleFeedAction(formData: FormData) {
   const item = act.plan?.items.find((i) => i.id === planItemId);
   if (!item) redirect("/studio");
   // 카드뉴스는 만든 장 이미지들, 게시물은 문구까지 얹어 만든 한 장
-  const keys = (item.format === "cardnews" ? item.card?.imageKeys : item.photo?.imageKey ? [item.photo.imageKey] : []) ?? [];
+  const keys = (item.format === "cardnews" ? item.card?.imageKeys : item.photo?.mode === "carousel" ? item.photo.imageKeys : item.photo?.imageKey ? [item.photo.imageKey] : []) ?? [];
   const back = (q: string) => redirect(`/studio?item=${encodeURIComponent(planItemId)}&${q}#posts`);
   if (!keys.length) back(`error=${encodeURIComponent(item.format === "cardnews" ? "카드 이미지를 먼저 만들어 주세요" : "게시 이미지를 먼저 만들어 주세요")}`);
   const base = await publicBase();
@@ -713,7 +734,7 @@ export async function scheduleFeedAction(formData: FormData) {
   let error: string | undefined;
   try {
     post = publish.schedulePost(
-      { id: newId("post"), userId: user.id, igUserId: user.ig?.userId ?? "demo", planItemId, mediaType: urls.length > 1 ? "CAROUSEL" : "IMAGE", mediaUrl: urls[0]!, ...(urls.length > 1 ? { mediaUrls: urls } : {}), caption, publishAt },
+      { id: newId("post"), userId: user.id, igUserId: user.ig?.userId ?? "demo", planItemId, mediaType: urls.length > 1 ? "CAROUSEL" : "IMAGE", mediaUrl: urls[0]!, ...(urls.length > 1 ? { mediaUrls: urls } : {}), caption, publishAt, firstComment: firstCommentOf(formData) },
       new Date(),
     );
   } catch (e) {
@@ -724,6 +745,28 @@ export async function scheduleFeedAction(formData: FormData) {
   item.caption = caption || item.caption;
   await repo.saveActivity(act);
   back("scheduled=1");
+}
+
+/* ---------------- 추적 링크 ---------------- */
+
+export async function createTrackLinkAction(formData: FormData) {
+  const user = await requireUser();
+  const planItemId = String(formData.get("planItemId") || "").slice(0, 40);
+  const back = (q: string) => redirect(`/studio?item=${encodeURIComponent(planItemId)}&${q}#links`);
+  if (!hit(`link:${user.id}`, 20, 3600_000).ok) back(`error=${encodeURIComponent("링크를 너무 많이 만들었어요. 잠시 뒤에 해 주세요.")}`);
+  const host = (await publicBase()).replace(/^https?:\/\//, "");
+  const t = checkTarget(String(formData.get("target") || ""), host);
+  if (!t.ok) back(`error=${encodeURIComponent(t.error)}`);
+  const placement = formData.get("placement") === "story" ? "story" : formData.get("placement") === "other" ? "other" : "bio";
+  await repo.createTrackLink({ code: makeCode(), userId: user.id, planItemId: planItemId || undefined, target: (t as { url: string }).url, label: String(formData.get("label") || "").trim().slice(0, 40) || undefined, placement, createdAt: new Date().toISOString() });
+  back("saved=link");
+}
+
+export async function deleteTrackLinkAction(formData: FormData) {
+  const user = await requireUser();
+  const planItemId = String(formData.get("planItemId") || "").slice(0, 40);
+  await repo.deleteTrackLink(user.id, String(formData.get("code") || ""));
+  redirect(`/studio?item=${encodeURIComponent(planItemId)}#links`);
 }
 
 export async function cancelPostAction(formData: FormData) {
@@ -745,15 +788,16 @@ export async function runTickNowAction(formData: FormData) {
   if (demo) {
     // 데모: 예약 시각까지 기다리지 않고 컨테이너 생성 → 처리 → 게시 단계를 바로 진행해 보여준다
     const latest = Math.max(Date.now(), ...mine.map((p) => new Date(p.publishAt).getTime()));
-    const demoNow = new Date(latest + 60_000);
-    for (let i = 0; i < 3; i++) mine = await publish.tick(mine, demoNow, client, tokenFor);
+    const wait = Math.max(0, ...mine.map((p) => p.firstComment?.delayMin ?? 0));
+    const demoNow = new Date(latest + (wait + 1) * 60_000);
+    for (let i = 0; i < 4; i++) mine = await publish.tick(mine, demoNow, client, tokenFor);
   } else {
     mine = await publish.tick(mine, new Date(), client, tokenFor);
   }
   await repo.savePosts(mine);
   const prev = new Map(before.map((p) => [p.id, p.status]));
   const changed = mine.filter((p) => prev.get(p.id) !== p.status);
-  const label: Record<string, string> = { container_created: "인스타가 영상을 처리하기 시작했어요", ready: "게시 대기로 바뀌었어요", published: "게시됐어요", failed: "실패했어요", scheduled: "다시 예약 상태예요" };
+  const label: Record<string, string> = { container_created: "인스타가 영상을 처리하기 시작했어요", ready: "게시 대기로 바뀌었어요", commenting: "게시됐어요 · 첫 댓글 대기 중", published: "게시됐어요", failed: "실패했어요", scheduled: "다시 예약 상태예요" };
   let msg: string;
   if (!before.length) msg = "확인할 예약이 없어요.";
   else if (changed.length) msg = changed.map((p) => label[p.status] ?? p.status).join(" · ");

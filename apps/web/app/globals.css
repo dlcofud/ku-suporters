@@ -753,3 +753,17 @@ button.nav.parent.on-parent{color:#fff;font-weight:800}
 .consent-table th{background:var(--paper);border-bottom:1px solid var(--rule)}
 .consent-table th,.consent-table td{border-right:1px solid var(--line2);padding:8px 10px}
 .consent-table th:last-child,.consent-table td:last-child{border-right:0}
+/* 편집 연출 */
+.dirpanel{display:grid;gap:8px;padding:12px;border:1.5px dashed var(--line);border-radius:10px;background:#FAFBFD}
+.dir-global{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;align-items:end}
+.dir-global input[type=color]{height:36px;padding:2px}
+.dir-scenes{margin:0;padding:0;list-style:none;display:grid;gap:6px}
+.dir-scenes li{display:grid;gap:4px;padding:8px;border:1px solid var(--line2);border-radius:8px;background:var(--surface)}
+.dir-scenes select,.dir-scenes input{font-size:13px;padding:4px 6px}
+.fc-fields{display:grid;gap:6px;padding:8px 10px;border:1px dashed var(--line);border-radius:8px}
+.fc-fields[open]{background:#FAFBFD}
+.review-list{display:grid;gap:6px;padding:10px 12px;border:1.5px solid var(--line);border-radius:10px;background:var(--surface)}
+.review-list ul{margin:0;padding-left:0;list-style:none;display:grid;gap:4px}
+.review-list .rv-error .tag{background:#FFE1DC;color:#9B1C0E}
+.review-list .rv-doubt .tag{background:#FFF1C9}
+.review-list .rv-idea .tag{background:#E7F0FF}

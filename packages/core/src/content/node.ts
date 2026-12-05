@@ -16,6 +16,8 @@ export interface RenderOptions {
   fontFile: string;
   workDir: string;
   ffmpegPath?: string;
+  /** libx264(기본) 또는 h264_nvenc(NVIDIA GPU) */
+  encoder?: string;
 }
 
 export async function renderWithFfmpeg(plan: EditPlan, opts: RenderOptions): Promise<{ outPath: string }> {

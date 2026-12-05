@@ -24,7 +24,9 @@
     "./auth": "./src/auth/index.ts",
     "./auth/node": "./src/auth/node.ts",
     "./apply/node": "./src/apply/node.ts",
-    "./content/shared": "./src/content/feed-shared.ts"
+    "./content/shared": "./src/content/feed-shared.ts",
+    "./content/direction": "./src/content/direction.ts",
+    "./track": "./src/track/index.ts"
   },
   "scripts": {
     "test": "vitest run",

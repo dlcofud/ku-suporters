@@ -23,14 +23,26 @@ export async function POST(req: Request) {
   const images = await imagesFor(photoKeys, 6);
   const brief = briefFor(act, item, product, item.idea);
   const req2: content.CardRequest = { type, count, notes, hashtags: hashtagsFor(act, item), photoCount: photoKeys.length, themeId };
-  const r = await withCredits(user.id, "content_draft", (llm) => content.cardDeckAI(llm, brief, req2, images), () => content.fallbackDeck(brief, type, count, notes, themeId));
+  let review: content.ReviewIssue[] = [];
+  const r = await withCredits(user.id, "content_draft", async (llm) => {
+    const g = await content.cardDeckAI(llm, brief, req2, images);
+    if (g.source !== "ai") return g;
+    const rv = await content.reviewDraft(llm, {
+      kind: "인스타 카드뉴스 문구",
+      draft: g.value.slides.map((s, i) => `[${i + 1}장 · ${s.role}] ${s.title}\n${s.body}`).join("\n\n") + `\n\n[캡션]\n${g.value.caption}`,
+      materials: notes,
+      requirements: [`첫 장 제목 ${content.COVER_MAX}자 이내`, "한 장에 메시지 하나", "담을 내용에 없는 사실·숫자 금지", "과장·광고 말투 금지"],
+    });
+    review = rv.issues;
+    return { ...g, usage: { inputTokens: g.usage.inputTokens + rv.usage.inputTokens, outputTokens: g.usage.outputTokens + rv.usage.outputTokens } };
+  }, () => content.fallbackDeck(brief, type, count, notes, themeId));
   const deck = r.value;
   if (!deck.caption) deck.caption = `${item.title}\n\n${notes.split("\n")[0] ?? ""}\n\n${hashtagsFor(act, item).map((h) => `#${h}`).join(" ")}`.trim();
   item.card = { deck, notes, photoKeys, imageKeys: [], at: new Date().toISOString() };
   item.product = product || item.product;
   if (!item.caption) item.caption = deck.caption;
   await repo.saveActivity(act);
-  return Response.json({ ok: true, source: r.source, note: r.note, deck, checks: content.cardChecks(deck), photos: withUrls(photoKeys) });
+  return Response.json({ ok: true, source: r.source, note: r.note, deck, checks: content.cardChecks(deck), photos: withUrls(photoKeys), review });
 }
 
 /** 고친 문구·테마·만든 이미지 저장: {planItemId, deck, photoKeys, imageKeys} */
