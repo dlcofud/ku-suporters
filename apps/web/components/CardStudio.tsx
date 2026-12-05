@@ -1,4 +1,5 @@
 "use client";
+import { ReviewList, type ReviewIssue } from "./ReviewList";
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -47,6 +48,7 @@ export function CardStudio(p: Props) {
   const [images, setImages] = useState<Img[]>(p.initial.images);
   const [busy, setBusy] = useState("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [review, setReview] = useState<ReviewIssue[]>([]);
   const [dirty, setDirty] = useState(false);
   const [caption, setCaption] = useState(p.initial.caption);
   const theme = content.themeOf(themeId);
@@ -81,11 +83,12 @@ export function CardStudio(p: Props) {
     setBusy("문구 쓰는 중…");
     setMsg(null);
     try {
-      const r = await postJson<{ deck: content.CardDeck; note?: string; source: string }>("/api/studio/card", { planItemId: p.planItemId, type, count, notes, themeId, photoKeys: photos.map((x) => x.key), product: p.product });
+      const r = await postJson<{ review?: ReviewIssue[]; deck: content.CardDeck; note?: string; source: string }>("/api/studio/card", { planItemId: p.planItemId, type, count, notes, themeId, photoKeys: photos.map((x) => x.key), product: p.product });
       setDeck(r.deck);
       setImages([]);
       if (r.deck.caption) setCaption(r.deck.caption);
       setDirty(false);
+      setReview(r.review ?? []);
       setMsg({ ok: r.source === "ai", text: r.note ?? "문구를 만들었어요. 장마다 고쳐 보세요." });
     } catch (e) {
       setMsg({ ok: false, text: (e as Error).message });
@@ -202,6 +205,7 @@ export function CardStudio(p: Props) {
 
       {busy && <div className="pending" role="status"><i className="spin" aria-hidden="true" />{busy}</div>}
       {msg && <div className={`note small ${msg.ok ? "" : "warn"}`} role="status">{msg.text}</div>}
+      <ReviewList issues={review} />
 
       {deck && (
         <section className="card">

@@ -33,12 +33,25 @@ export async function POST(req: Request) {
   const keys = ownKeys(b.photoKeys, user.id, item.id, 30);
   const images = await imagesFor(keys, 8);
   const brief = briefFor(act, item, item.product ?? m.keyword, experience);
-  const r = await withCredits(user.id, "content_draft", (llm) => content.blogAI(llm, brief, m, experience, guide, images, keys.length), () => ({ ...content.fallbackBlog(brief, m, experience, keys.length), question: "" }));
+  // 만들기와 검토를 나눈다: 원고를 쓴 뒤 다른 역할의 AI가 따로 검토 (고치지 않고 짚기만)
+  let review: content.ReviewIssue[] = [];
+  const r = await withCredits(user.id, "content_draft", async (llm) => {
+    const g = await content.blogAI(llm, brief, m, experience, guide, images, keys.length);
+    if (g.source !== "ai") return g;
+    const rv = await content.reviewDraft(llm, {
+      kind: "네이버 블로그 원고",
+      draft: content.blogToText(g.value),
+      materials: [experience, guide].filter(Boolean).join("\n"),
+      requirements: [`공백 제외 ${m.minChars}자 이상`, `키워드 '${m.keyword}' 제목 1번·본문 ${m.keywordTimes}번 이상`, "광고 표기는 본문 첫 줄", "사용자 경험에 없는 사실·숫자 금지", "친구에게 말하듯 ~했어요체"],
+    });
+    review = rv.issues;
+    return { ...g, usage: { inputTokens: g.usage.inputTokens + rv.usage.inputTokens, outputTokens: g.usage.outputTokens + rv.usage.outputTokens } };
+  }, () => ({ ...content.fallbackBlog(brief, m, experience, keys.length), question: "" }));
   const { question, ...draft } = r.value;
   item.blog = { draft, mission: m, photoKeys: keys, at: new Date().toISOString() };
   item.idea = experience || item.idea;
   await repo.saveActivity(act);
-  return Response.json({ ok: true, source: r.source, note: r.note, question, draft, mission: m, checks: content.blogChecks(draft, m, keys.length) });
+  return Response.json({ ok: true, source: r.source, note: r.note, question, draft, mission: m, checks: content.blogChecks(draft, m, keys.length), review });
 }
 
 /** 고친 원고 저장: {planItemId, draft, mission, photoKeys} */

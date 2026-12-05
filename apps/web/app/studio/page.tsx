@@ -12,6 +12,7 @@ import { PostStudio } from "@/components/PostStudio";
 import { BlogStudio } from "@/components/BlogStudio";
 import { DirectionPanel } from "@/components/DirectionPanel";
 import { FirstCommentFields } from "@/components/FirstCommentFields";
+import { TrackLinks } from "@/components/TrackLinks";
 import { imgPath } from "@/lib/publicUrl";
 import { CopyButton } from "@/components/CopyButton";
 import { llmStatus } from "@/lib/llm";
@@ -145,6 +146,7 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
               position: item.photo?.position ?? "bottom",
               themeId: item.photo?.themeId ?? "paper",
               image: item.photo?.imageKey ? { key: item.photo.imageKey, url: imgPath(item.photo.imageKey) } : undefined,
+              images: item.photo?.imageKeys ? urls(item.photo.imageKeys) : undefined,
               caption: item.caption ?? "",
               experience: item.idea ?? "",
             }}
@@ -164,6 +166,7 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
           />
         )}
         {fmt !== "blog" && postsSection}
+        <TrackLinks userId={user.id} planItemId={item.id} saved={sp.saved === "link"} />
       </Fragment>
     );
   }
@@ -360,6 +363,7 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
       ))}
 
       {postsSection}
+      <TrackLinks userId={user.id} planItemId={item.id} saved={sp.saved === "link"} />
     </Fragment>
   );
 }

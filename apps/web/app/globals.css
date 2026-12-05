@@ -762,3 +762,8 @@ button.nav.parent.on-parent{color:#fff;font-weight:800}
 .dir-scenes select,.dir-scenes input{font-size:13px;padding:4px 6px}
 .fc-fields{display:grid;gap:6px;padding:8px 10px;border:1px dashed var(--line);border-radius:8px}
 .fc-fields[open]{background:#FAFBFD}
+.review-list{display:grid;gap:6px;padding:10px 12px;border:1.5px solid var(--line);border-radius:10px;background:var(--surface)}
+.review-list ul{margin:0;padding-left:0;list-style:none;display:grid;gap:4px}
+.review-list .rv-error .tag{background:#FFE1DC;color:#9B1C0E}
+.review-list .rv-doubt .tag{background:#FFF1C9}
+.review-list .rv-idea .tag{background:#E7F0FF}

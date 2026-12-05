@@ -27,6 +27,7 @@ import { getLLM, llmStatus } from "./llm";
 import { publisherFor } from "./publisher";
 import { publicBase, fixDemoUrls, imgPath, signKey } from "./publicUrl";
 import { hit, clientIp, LIMITS } from "./ratelimit";
+import { makeCode, checkTarget } from "./track";
 import { loadRoleConfig, saveRoleConfig, envRoleLists } from "./roles";
 import { ffmpegPath, captionFont } from "./ffmpeg";
 import { withCredits, briefFor } from "./aiwork";
@@ -660,7 +661,7 @@ export async function renderAction(formData: FormData) {
   const id = newId("r");
   const out = join(WORK_DIR, `${id}.mp4`);
   await mkdir(WORK_DIR, { recursive: true });
-  // GPU가 있는 컴퓨터에서 돌릴 때: FFMPEG_ENCODER=h264_nvenc. 실패하면 CPU(libx264)로 다시
+  // 기본은 CPU(libx264). FFMPEG_ENCODER로 다른 인코더를 줄 수 있고, 실패하면 CPU로 다시 시도
   const encoder = process.env.FFMPEG_ENCODER || "libx264";
   try {
     await renderWithFfmpeg(plan, { outPath: out, fontFile: font!, workDir: join(WORK_DIR, id), ffmpegPath: ffmpegPath(), encoder }).catch(async (e) => {
@@ -721,7 +722,7 @@ export async function scheduleFeedAction(formData: FormData) {
   const item = act.plan?.items.find((i) => i.id === planItemId);
   if (!item) redirect("/studio");
   // 카드뉴스는 만든 장 이미지들, 게시물은 문구까지 얹어 만든 한 장
-  const keys = (item.format === "cardnews" ? item.card?.imageKeys : item.photo?.imageKey ? [item.photo.imageKey] : []) ?? [];
+  const keys = (item.format === "cardnews" ? item.card?.imageKeys : item.photo?.mode === "carousel" ? item.photo.imageKeys : item.photo?.imageKey ? [item.photo.imageKey] : []) ?? [];
   const back = (q: string) => redirect(`/studio?item=${encodeURIComponent(planItemId)}&${q}#posts`);
   if (!keys.length) back(`error=${encodeURIComponent(item.format === "cardnews" ? "카드 이미지를 먼저 만들어 주세요" : "게시 이미지를 먼저 만들어 주세요")}`);
   const base = await publicBase();
@@ -744,6 +745,28 @@ export async function scheduleFeedAction(formData: FormData) {
   item.caption = caption || item.caption;
   await repo.saveActivity(act);
   back("scheduled=1");
+}
+
+/* ---------------- 추적 링크 ---------------- */
+
+export async function createTrackLinkAction(formData: FormData) {
+  const user = await requireUser();
+  const planItemId = String(formData.get("planItemId") || "").slice(0, 40);
+  const back = (q: string) => redirect(`/studio?item=${encodeURIComponent(planItemId)}&${q}#links`);
+  if (!hit(`link:${user.id}`, 20, 3600_000).ok) back(`error=${encodeURIComponent("링크를 너무 많이 만들었어요. 잠시 뒤에 해 주세요.")}`);
+  const host = (await publicBase()).replace(/^https?:\/\//, "");
+  const t = checkTarget(String(formData.get("target") || ""), host);
+  if (!t.ok) back(`error=${encodeURIComponent(t.error)}`);
+  const placement = formData.get("placement") === "story" ? "story" : formData.get("placement") === "other" ? "other" : "bio";
+  await repo.createTrackLink({ code: makeCode(), userId: user.id, planItemId: planItemId || undefined, target: (t as { url: string }).url, label: String(formData.get("label") || "").trim().slice(0, 40) || undefined, placement, createdAt: new Date().toISOString() });
+  back("saved=link");
+}
+
+export async function deleteTrackLinkAction(formData: FormData) {
+  const user = await requireUser();
+  const planItemId = String(formData.get("planItemId") || "").slice(0, 40);
+  await repo.deleteTrackLink(user.id, String(formData.get("code") || ""));
+  redirect(`/studio?item=${encodeURIComponent(planItemId)}#links`);
 }
 
 export async function cancelPostAction(formData: FormData) {

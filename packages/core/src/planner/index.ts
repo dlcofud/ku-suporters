@@ -72,6 +72,8 @@ export interface PhotoMemo {
   themeId: string;
   /** 문구까지 얹어 만든 게시 이미지 (1080×1350 JPEG) */
   imageKey?: string;
+  /** 캐러셀: 게시할 장들 (첫 장은 문구를 얹은 이미지) */
+  imageKeys?: string[];
   at: string;
 }
 

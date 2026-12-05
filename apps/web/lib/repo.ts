@@ -62,6 +62,23 @@ export interface Render {
   createdAt: string;
 }
 
+/** 추적 링크 (프로필·스토리용 짧은 링크) */
+export interface TrackLink {
+  code: string;
+  userId: string;
+  planItemId?: string;
+  target: string;
+  label?: string;
+  placement: "bio" | "story" | "other";
+  createdAt: string;
+}
+export interface TrackStats {
+  total: number;
+  week: number;
+  /** 유입 경로별 (instagram.com 등) */
+  refs: Record<string, number>;
+}
+
 export class LoginIdTakenError extends Error {
   constructor() {
     super("이미 쓰고 있는 아이디예요");
@@ -122,6 +139,12 @@ export interface Repo {
   listReelEntries(): Promise<T.ReelEntry[]>;
   getReelEntry(id: string): Promise<T.ReelEntry | undefined>;
   saveReelEntry(e: T.ReelEntry): Promise<void>;
+  createTrackLink(l: TrackLink): Promise<void>;
+  getTrackLink(code: string): Promise<TrackLink | undefined>;
+  listTrackLinks(userId: string): Promise<TrackLink[]>;
+  deleteTrackLink(userId: string, code: string): Promise<void>;
+  addTrackClick(code: string, referrerHost: string | null, device: string): Promise<void>;
+  trackStats(codes: string[]): Promise<Record<string, TrackStats>>;
 }
 
 export interface FileStore {
@@ -310,6 +333,26 @@ class MemoryRepo implements Repo {
   async saveReelEntry(e: T.ReelEntry) {
     this.reels.set(e.id, e);
   }
+  private links = new Map<string, TrackLink>();
+  private clicks: { code: string; at: string; ref: string | null }[] = [];
+  async createTrackLink(l: TrackLink) {
+    this.links.set(l.code, l);
+  }
+  async getTrackLink(code: string) {
+    return this.links.get(code);
+  }
+  async listTrackLinks(userId: string) {
+    return [...this.links.values()].filter((l) => l.userId === userId).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+  }
+  async deleteTrackLink(userId: string, code: string) {
+    if (this.links.get(code)?.userId === userId) this.links.delete(code);
+  }
+  async addTrackClick(code: string, ref: string | null) {
+    this.clicks.push({ code, at: new Date().toISOString(), ref });
+  }
+  async trackStats(codes: string[]) {
+    return statsOf(this.clicks.filter((c) => codes.includes(c.code)), codes);
+  }
 }
 
 class LocalFiles implements FileStore {
@@ -341,6 +384,20 @@ class LocalFiles implements FileStore {
 /* ------------------------------------------------------------------ */
 /* Supabase 구현                                                        */
 /* ------------------------------------------------------------------ */
+
+function statsOf(rows: { code: string; at: string; ref: string | null }[], codes: string[]): Record<string, TrackStats> {
+  const weekAgo = Date.now() - 7 * 86400_000;
+  const out: Record<string, TrackStats> = Object.fromEntries(codes.map((c) => [c, { total: 0, week: 0, refs: {} }]));
+  for (const r of rows) {
+    const s = out[r.code];
+    if (!s) continue;
+    s.total++;
+    if (new Date(r.at).getTime() >= weekAgo) s.week++;
+    const k = r.ref || "직접·앱";
+    s.refs[k] = (s.refs[k] ?? 0) + 1;
+  }
+  return out;
+}
 
 function must<T>(r: { data: T; error: { message: string } | null }, what: string): T {
   if (r.error) throw new Error(`Supabase ${what}: ${r.error.message}`);
@@ -606,6 +663,32 @@ class SupabaseRepo implements Repo {
       }),
       "reels.save",
     );
+  }
+  async createTrackLink(l: TrackLink) {
+    must(await this.sb.from("track_links").insert({ code: l.code, user_id: l.userId, plan_item_id: l.planItemId ?? null, target: l.target, label: l.label ?? null, placement: l.placement, created_at: l.createdAt }), "links.create");
+  }
+  private static linkRow(r: Record<string, unknown>): TrackLink {
+    return { code: String(r.code), userId: String(r.user_id), planItemId: (r.plan_item_id as string) ?? undefined, target: String(r.target), label: (r.label as string) ?? undefined, placement: r.placement as TrackLink["placement"], createdAt: String(r.created_at) };
+  }
+  async getTrackLink(code: string) {
+    const r = must(await this.sb.from("track_links").select("*").eq("code", code).maybeSingle(), "links.get");
+    return r ? SupabaseRepo.linkRow(r) : undefined;
+  }
+  async listTrackLinks(userId: string) {
+    const r = must(await this.sb.from("track_links").select("*").eq("user_id", userId).order("created_at", { ascending: false }).limit(200), "links.list");
+    return (r ?? []).map((x) => SupabaseRepo.linkRow(x));
+  }
+  async deleteTrackLink(userId: string, code: string) {
+    must(await this.sb.from("track_links").delete().eq("code", code).eq("user_id", userId), "links.delete");
+  }
+  async addTrackClick(code: string, referrerHost: string | null, device: string) {
+    must(await this.sb.from("track_clicks").insert({ code, referrer_host: referrerHost, device }), "links.click");
+  }
+  async trackStats(codes: string[]) {
+    if (!codes.length) return {};
+    const since = new Date(Date.now() - 90 * 86400_000).toISOString();
+    const r = must(await this.sb.from("track_clicks").select("code,at,referrer_host").in("code", codes).gte("at", since).limit(20000), "links.stats");
+    return statsOf((r ?? []).map((x) => ({ code: String(x.code), at: String(x.at), ref: (x.referrer_host as string) ?? null })), codes);
   }
 }
 
