@@ -10,6 +10,7 @@ import { captionAction, saveCaptionAction, uploadClipsAction, renderAction, sche
 import { CardStudio } from "@/components/CardStudio";
 import { PostStudio } from "@/components/PostStudio";
 import { BlogStudio } from "@/components/BlogStudio";
+import { DirectionPanel } from "@/components/DirectionPanel";
 import { imgPath } from "@/lib/publicUrl";
 import { CopyButton } from "@/components/CopyButton";
 import { llmStatus } from "@/lib/llm";
@@ -291,12 +292,13 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
         <form action={renderAction} className="card">
           <input type="hidden" name="planItemId" value={item.id} />
           <h2>③ 자동 편집</h2>
-          <span className="small muted">장면마다 움직임·말소리를 재서 장면에 맞는 구간을 고르고, 9:16으로 맞추고, 화면 자막을 넣어 하나의 릴스로 만들어요 (오픈소스 ffmpeg).{!match.ready && " 빠진 장면은 건너뛰어요."}</span>
+          <span className="small muted">장면마다 움직임·말소리를 재서 장면에 맞는 구간을 고르고, 아래 연출(자막 모양·장면 전환·확대·배경)대로 9:16 릴스 한 편으로 만들어요.{!match.ready && " 빠진 장면은 건너뛰어요."}</span>
+          <DirectionPanel planItemId={item.id} scenes={(scenes ?? []).map((s) => ({ role: s.role, onScreenText: s.onScreenText, durationSec: s.durationSec }))} initial={item.direction} aiLabel={ai.mode === "demo" ? "(AI 미연결: 기본 연출)" : `${ai.label} · 10초 안팎`} />
           <div className="row">
             <label className="check"><input type="checkbox" name="captions" value="on" defaultChecked />화면 자막 넣기</label>
             <SubmitButton pendingText="편집하는 중…">{renders.length ? "다시 편집하기" : "편집하기"}</SubmitButton>
           </div>
-          <PendingNote steps={["클립마다 움직임과 소리를 재고 있어요", "장면에 맞는 구간을 고르고 있어요", "9:16으로 맞추고 자막을 넣고 있어요", "릴스 한 편으로 이어 붙이고 있어요"]} hint="15초 릴스 기준 보통 20초~1분 걸려요." />
+          <PendingNote steps={["클립마다 움직임과 소리를 재고 있어요", "장면에 맞는 구간을 고르고 있어요", "배경·확대를 입히고 있어요", "장면 전환과 자막을 넣고 있어요", "릴스 한 편으로 이어 붙이고 있어요"]} hint="15초 릴스 기준 보통 20초~1분 걸려요." />
         </form>
         </details>
       )}

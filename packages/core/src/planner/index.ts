@@ -10,6 +10,7 @@
 
 import type { ContentFormat, ISODate } from "../shared.js";
 import type { CardDeck, PostMode, OverlayPos } from "../content/feed-shared.js";
+import type { EditDirection } from "../content/direction.js";
 import type { BlogDraft, BlogMission } from "../content/feed-shared.js";
 import { addDays, diffDays, FORMAT_LABEL } from "../shared.js";
 
@@ -37,6 +38,8 @@ export interface PlanItem {
   aiTopic?: boolean;
   /** 콘텐츠 만들기에 넣은 참고 자료와 분석 (사진·영상 원본은 저장하지 않는다) */
   shoot?: ShootMemo;
+  /** 릴스 편집 연출 (자막 모양·전환·확대). AI가 정하고 사람이 고칠 수 있다 */
+  direction?: EditDirection;
   /** 카드뉴스: 장별 문구·테마·만든 이미지 */
   card?: CardMemo;
   /** 게시물(한 장): 사진 + 문구 또는 카드 한 장 */

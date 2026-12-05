@@ -650,13 +650,24 @@ export async function renderAction(formData: FormData) {
   const m = content.matchClips(scenes, local);
   const font = captionFont();
   if (!font) redirect(`/studio?item=${planItemId}&error=font`);
-  const plan = content.buildEditPlan(m.matches, { captions: formData.get("captions") !== "off" });
+  // 편집 연출: 저장해 둔 것(AI가 정했거나 사람이 고친 것) → 없으면 트렌드 형식에 맞춘 기본 연출
+  const act = await currentActivity(user.id);
+  const item = act?.plan?.items.find((i) => i.id === planItemId);
+  const dScenes = scenes.map((s) => ({ role: s.role, onScreenText: s.onScreenText, durationSec: s.durationSec }));
+  const direction = formData.get("direction") === "off" ? undefined : item?.direction?.scenes.length === scenes.length ? item.direction : content.fallbackDirection(dScenes, item?.shoot?.format, item?.product ?? "", item?.shoot?.analysis?.palette?.[0]);
+  const plan = content.buildEditPlan(m.matches, { captions: formData.get("captions") !== "off", direction });
   if (plan.segments.length === 0) redirect(`/studio?item=${planItemId}&error=noclips`);
   const id = newId("r");
   const out = join(WORK_DIR, `${id}.mp4`);
   await mkdir(WORK_DIR, { recursive: true });
+  // GPU가 있는 컴퓨터에서 돌릴 때: FFMPEG_ENCODER=h264_nvenc. 실패하면 CPU(libx264)로 다시
+  const encoder = process.env.FFMPEG_ENCODER || "libx264";
   try {
-    await renderWithFfmpeg(plan, { outPath: out, fontFile: font!, workDir: join(WORK_DIR, id), ffmpegPath: ffmpegPath() });
+    await renderWithFfmpeg(plan, { outPath: out, fontFile: font!, workDir: join(WORK_DIR, id), ffmpegPath: ffmpegPath(), encoder }).catch(async (e) => {
+      if (encoder === "libx264") throw e;
+      console.error("[render] GPU 인코더 실패, CPU로 다시", e);
+      await renderWithFfmpeg(plan, { outPath: out, fontFile: font!, workDir: join(WORK_DIR, id), ffmpegPath: ffmpegPath(), encoder: "libx264" });
+    });
   } catch (e) {
     console.error("[render]", e);
     redirect(`/studio?item=${planItemId}&error=render`);
