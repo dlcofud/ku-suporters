@@ -760,3 +760,5 @@ button.nav.parent.on-parent{color:#fff;font-weight:800}
 .dir-scenes{margin:0;padding:0;list-style:none;display:grid;gap:6px}
 .dir-scenes li{display:grid;gap:4px;padding:8px;border:1px solid var(--line2);border-radius:8px;background:var(--surface)}
 .dir-scenes select,.dir-scenes input{font-size:13px;padding:4px 6px}
+.fc-fields{display:grid;gap:6px;padding:8px 10px;border:1px dashed var(--line);border-radius:8px}
+.fc-fields[open]{background:#FAFBFD}

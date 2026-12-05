@@ -680,6 +680,15 @@ export async function renderAction(formData: FormData) {
 
 /* ---------------- 예약 게시 ---------------- */
 
+/** 폼의 '첫 댓글 자동 달기' 칸 → 예약에 붙일 댓글 */
+function firstCommentOf(formData: FormData): publish.FirstComment | undefined {
+  const text = String(formData.get("firstComment") || "").trim().slice(0, publish.COMMENT_MAX);
+  if (!text) return undefined;
+  const d = Number(formData.get("commentDelay"));
+  const delayMin = (publish.COMMENT_DELAYS as readonly number[]).includes(d) ? d : 0;
+  return { text, delayMin, status: "pending" };
+}
+
 export async function scheduleAction(formData: FormData) {
   const user = await requireUser();
   const renderId = String(formData.get("renderId") || "");
@@ -693,7 +702,7 @@ export async function scheduleAction(formData: FormData) {
   let error: string | undefined;
   try {
     post = publish.schedulePost(
-      { id: newId("post"), userId: user.id, igUserId: user.ig?.userId ?? "demo", planItemId: r.planItemId, mediaType: "REELS", mediaUrl, caption: String(formData.get("caption") || ""), publishAt },
+      { id: newId("post"), userId: user.id, igUserId: user.ig?.userId ?? "demo", planItemId: r.planItemId, mediaType: "REELS", mediaUrl, caption: String(formData.get("caption") || ""), publishAt, firstComment: firstCommentOf(formData) },
       new Date(),
     );
   } catch (e) {
@@ -724,7 +733,7 @@ export async function scheduleFeedAction(formData: FormData) {
   let error: string | undefined;
   try {
     post = publish.schedulePost(
-      { id: newId("post"), userId: user.id, igUserId: user.ig?.userId ?? "demo", planItemId, mediaType: urls.length > 1 ? "CAROUSEL" : "IMAGE", mediaUrl: urls[0]!, ...(urls.length > 1 ? { mediaUrls: urls } : {}), caption, publishAt },
+      { id: newId("post"), userId: user.id, igUserId: user.ig?.userId ?? "demo", planItemId, mediaType: urls.length > 1 ? "CAROUSEL" : "IMAGE", mediaUrl: urls[0]!, ...(urls.length > 1 ? { mediaUrls: urls } : {}), caption, publishAt, firstComment: firstCommentOf(formData) },
       new Date(),
     );
   } catch (e) {
@@ -756,15 +765,16 @@ export async function runTickNowAction(formData: FormData) {
   if (demo) {
     // 데모: 예약 시각까지 기다리지 않고 컨테이너 생성 → 처리 → 게시 단계를 바로 진행해 보여준다
     const latest = Math.max(Date.now(), ...mine.map((p) => new Date(p.publishAt).getTime()));
-    const demoNow = new Date(latest + 60_000);
-    for (let i = 0; i < 3; i++) mine = await publish.tick(mine, demoNow, client, tokenFor);
+    const wait = Math.max(0, ...mine.map((p) => p.firstComment?.delayMin ?? 0));
+    const demoNow = new Date(latest + (wait + 1) * 60_000);
+    for (let i = 0; i < 4; i++) mine = await publish.tick(mine, demoNow, client, tokenFor);
   } else {
     mine = await publish.tick(mine, new Date(), client, tokenFor);
   }
   await repo.savePosts(mine);
   const prev = new Map(before.map((p) => [p.id, p.status]));
   const changed = mine.filter((p) => prev.get(p.id) !== p.status);
-  const label: Record<string, string> = { container_created: "인스타가 영상을 처리하기 시작했어요", ready: "게시 대기로 바뀌었어요", published: "게시됐어요", failed: "실패했어요", scheduled: "다시 예약 상태예요" };
+  const label: Record<string, string> = { container_created: "인스타가 영상을 처리하기 시작했어요", ready: "게시 대기로 바뀌었어요", commenting: "게시됐어요 · 첫 댓글 대기 중", published: "게시됐어요", failed: "실패했어요", scheduled: "다시 예약 상태예요" };
   let msg: string;
   if (!before.length) msg = "확인할 예약이 없어요.";
   else if (changed.length) msg = changed.map((p) => label[p.status] ?? p.status).join(" · ");

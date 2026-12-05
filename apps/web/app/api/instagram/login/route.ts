@@ -28,7 +28,7 @@ export async function GET(req: Request) {
     url.searchParams.set("client_id", process.env.INSTAGRAM_APP_ID!);
     url.searchParams.set("redirect_uri", back);
     url.searchParams.set("response_type", "code");
-    url.searchParams.set("scope", "instagram_business_basic,instagram_business_content_publish,instagram_business_manage_insights");
+    url.searchParams.set("scope", "instagram_business_basic,instagram_business_content_publish,instagram_business_manage_insights,instagram_business_manage_comments");
     url.searchParams.set("state", state);
     redirect(url.toString());
   }

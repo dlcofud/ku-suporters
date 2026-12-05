@@ -13,7 +13,22 @@
 
 export type PublishMediaType = "REELS" | "IMAGE" | "CAROUSEL";
 
-export type ScheduledStatus = "scheduled" | "container_created" | "ready" | "published" | "failed" | "canceled";
+/** commenting = 게시는 됐고 예약한 첫 댓글을 기다리는 중 */
+export type ScheduledStatus = "scheduled" | "container_created" | "ready" | "commenting" | "published" | "failed" | "canceled";
+
+/** 게시 뒤 자동으로 다는 첫 댓글 */
+export interface FirstComment {
+  text: string;
+  /** 게시 후 몇 분 뒤에 (0 = 바로) */
+  delayMin: number;
+  status: "pending" | "done" | "failed";
+  commentId?: string;
+  error?: string;
+  attempts?: number;
+}
+
+export const COMMENT_DELAYS = [0, 5, 30, 60] as const;
+export const COMMENT_MAX = 2200;
 
 export interface ScheduledPost {
   id: string;
@@ -32,6 +47,10 @@ export interface ScheduledPost {
   status: ScheduledStatus;
   containerId?: string;
   mediaId?: string;
+  /** 게시된 시각 */
+  publishedAt?: string;
+  /** 게시 뒤 자동 첫 댓글 (릴스·캐러셀·이미지) */
+  firstComment?: FirstComment;
   attempts: number;
   lastError?: string;
   log: { at: string; message: string }[];
@@ -46,7 +65,7 @@ export const MAX_ATTEMPTS = 3;
 /** 자동 게시 API의 캐러셀 최대 장수 (인스타 앱은 20장까지지만 API는 10장) */
 export const CAROUSEL_LIMIT = 10;
 
-export function validatePost(p: Pick<ScheduledPost, "caption" | "mediaUrl" | "publishAt"> & Partial<Pick<ScheduledPost, "mediaType" | "mediaUrls">>, now: Date): string[] {
+export function validatePost(p: Pick<ScheduledPost, "caption" | "mediaUrl" | "publishAt"> & Partial<Pick<ScheduledPost, "mediaType" | "mediaUrls" | "firstComment">>, now: Date): string[] {
   const errors: string[] = [];
   if ([...p.caption].length > CAPTION_MAX) errors.push(`캡션은 ${CAPTION_MAX}자 이하여야 해요`);
   const tags = p.caption.match(/#[^\s#]+/g) ?? [];
@@ -54,6 +73,7 @@ export function validatePost(p: Pick<ScheduledPost, "caption" | "mediaUrl" | "pu
   const mentions = p.caption.match(/@[\w.]+/g) ?? [];
   if (mentions.length > MENTION_MAX) errors.push(`@언급은 ${MENTION_MAX}개 이하여야 해요`);
   if (!/^https:\/\//.test(p.mediaUrl)) errors.push("영상·이미지는 공개 https 주소여야 해요");
+  if (p.firstComment && [...p.firstComment.text].length > COMMENT_MAX) errors.push(`첫 댓글은 ${COMMENT_MAX}자 이하여야 해요`);
   if (p.mediaType === "CAROUSEL") {
     const n = p.mediaUrls?.length ?? 0;
     if (n < 2 || n > CAROUSEL_LIMIT) errors.push(`여러 장 게시물은 2~${CAROUSEL_LIMIT}장이어야 해요 (지금 ${n}장)`);
@@ -75,6 +95,8 @@ export function schedulePost(
 
 export function cancelPost(p: ScheduledPost, now: Date): ScheduledPost {
   if (p.status === "published") throw new Error("이미 게시된 콘텐츠는 취소할 수 없어요");
+  // 게시는 됐고 댓글만 기다리는 중이면 댓글만 취소한다
+  if (p.status === "commenting") return { ...p, status: "published", firstComment: p.firstComment && { ...p.firstComment, status: "failed", error: "취소함" }, log: [...p.log, { at: now.toISOString(), message: "첫 댓글 취소" }] };
   return { ...p, status: "canceled", log: [...p.log, { at: now.toISOString(), message: "취소됨" }] };
 }
 
@@ -90,6 +112,8 @@ export interface InstagramPublisher {
   publish(igUserId: string, containerId: string, accessToken: string): Promise<string>;
   /** 최근 24시간 게시 사용량 */
   publishingLimit(igUserId: string, accessToken: string): Promise<{ used: number; total: number }>;
+  /** 내 게시물에 댓글 달기 (권한: instagram_business_manage_comments) */
+  comment(mediaId: string, message: string, accessToken: string): Promise<string>;
 }
 
 /**
@@ -142,6 +166,11 @@ export class GraphApiPublisher implements InstagramPublisher {
     return r.id;
   }
 
+  async comment(mediaId: string, message: string, token: string) {
+    const r = await this.call<{ id: string }>("POST", `${mediaId}/comments`, token, { message });
+    return r.id;
+  }
+
   async publishingLimit(igUserId: string, token: string) {
     const r = await this.call<{ data: { quota_usage: number; config?: { quota_total?: number } }[] }>(
       "GET",
@@ -179,6 +208,13 @@ export class MockPublisher implements InstagramPublisher {
   }
   async publishingLimit() {
     return { used: this.used, total: this.total };
+  }
+  comments: { mediaId: string; message: string }[] = [];
+  failComment = false;
+  async comment(mediaId: string, message: string) {
+    if (this.failComment) throw new Error("(#10) Application does not have permission for this action");
+    this.comments.push({ mediaId, message });
+    return `cmt_${this.comments.length}`;
   }
 }
 
@@ -243,7 +279,28 @@ async function step(p: ScheduledPost, now: Date, client: InstagramPublisher, tok
       const limit = await client.publishingLimit(p.igUserId, token);
       if (limit.used >= limit.total) return withLog(p, now, `24시간 게시 한도 도달 (${limit.used}/${limit.total}), 다음 주기에 다시 시도`);
       const mediaId = await client.publish(p.igUserId, p.containerId!, token);
-      return withLog(p, now, "게시 완료", { status: "published", mediaId });
+      const waitComment = p.firstComment?.status === "pending" && p.firstComment.text.trim();
+      return withLog(p, now, waitComment ? `게시 완료 · 첫 댓글은 ${p.firstComment!.delayMin ? `${p.firstComment!.delayMin}분 뒤` : "바로"}` : "게시 완료", { status: waitComment ? "commenting" : "published", mediaId, publishedAt: now.toISOString() });
+    }
+    case "commenting": {
+      const fc = p.firstComment;
+      if (!fc || fc.status !== "pending" || !p.mediaId) return withLog(p, now, "댓글 없음", { status: "published" });
+      const due = new Date(p.publishedAt ?? p.publishAt).getTime() + fc.delayMin * 60_000;
+      if (t < due) return p;
+      try {
+        const commentId = await client.comment(p.mediaId, fc.text, token);
+        return withLog(p, now, "첫 댓글 달기 완료", { status: "published", firstComment: { ...fc, status: "done", commentId } });
+      } catch (e) {
+        // 댓글이 실패해도 게시물은 이미 올라갔다 → 게시물 자체는 실패로 두지 않는다
+        const msg = e instanceof Error ? e.message : String(e);
+        const tries = (fc.attempts ?? 0) + 1;
+        const perm = /permission|권한|\(#10\)|\(#200\)/i.test(msg);
+        if (perm || tries >= MAX_ATTEMPTS) {
+          const why = perm ? "댓글 권한이 없어요. SNS → 계정 관리에서 인스타를 다시 연결해 주세요." : msg;
+          return withLog(p, now, `첫 댓글 실패: ${why}`, { status: "published", firstComment: { ...fc, status: "failed", error: why, attempts: tries } });
+        }
+        return withLog(p, now, `첫 댓글 다시 시도 예정: ${msg}`, { firstComment: { ...fc, attempts: tries } });
+      }
     }
     default:
       return p;

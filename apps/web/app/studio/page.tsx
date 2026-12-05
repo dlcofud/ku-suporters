@@ -11,6 +11,7 @@ import { CardStudio } from "@/components/CardStudio";
 import { PostStudio } from "@/components/PostStudio";
 import { BlogStudio } from "@/components/BlogStudio";
 import { DirectionPanel } from "@/components/DirectionPanel";
+import { FirstCommentFields } from "@/components/FirstCommentFields";
 import { imgPath } from "@/lib/publicUrl";
 import { CopyButton } from "@/components/CopyButton";
 import { llmStatus } from "@/lib/llm";
@@ -25,7 +26,7 @@ const ERR: Record<string, string> = {
   noclips: "편집할 영상이 없어요. 장면별 영상을 먼저 올려 주세요.",
   render: "영상 편집에 실패했어요. 서버에 ffmpeg가 설치되어 있는지 확인해 주세요.",
 };
-const STATUS: Record<string, string> = { scheduled: "예약됨", container_created: "인스타 처리 중", ready: "게시 대기", published: "게시 완료", failed: "실패", canceled: "취소됨" };
+const STATUS: Record<string, string> = { scheduled: "예약됨", container_created: "인스타 처리 중", ready: "게시 대기", commenting: "게시됨 · 댓글 대기", published: "게시 완료", failed: "실패", canceled: "취소됨" };
 
 /** 지나온 단계는 접어 둔다: 제목 줄만 보이고 누르면 펼쳐진다 */
 function FoldHead({ title, note }: { title: string; note?: string }) {
@@ -95,9 +96,9 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
               {posts.map((p) => (
                 <tr key={p.id}>
                   <td>{new Date(p.publishAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })}</td>
-                  <td><span className={`tag ${p.status === "published" ? "k-post" : p.status === "failed" ? "k-dead" : "k-reels"}`}>{STATUS[p.status]}</span></td>
-                  <td className="small muted">{p.log.map((l) => l.message).join(" → ")}</td>
-                  <td>{p.status !== "published" && p.status !== "canceled" && <form action={cancelPostAction}><input type="hidden" name="postId" value={p.id} /><button className="btn warn" type="submit">취소</button></form>}</td>
+                  <td><span className={`tag ${p.status === "published" || p.status === "commenting" ? "k-post" : p.status === "failed" ? "k-dead" : "k-reels"}`}>{STATUS[p.status]}</span></td>
+                  <td className="small muted">{p.log.map((l) => l.message).join(" → ")}{p.firstComment && <><br />💬 첫 댓글 {p.firstComment.status === "done" ? "달림" : p.firstComment.status === "failed" ? `실패 · ${p.firstComment.error ?? ""}` : `예약 (${p.firstComment.delayMin ? `게시 ${p.firstComment.delayMin}분 뒤` : "게시 직후"})`}</>}</td>
+                  <td>{p.status !== "published" && p.status !== "canceled" && p.status !== "failed" && <form action={cancelPostAction}><input type="hidden" name="postId" value={p.id} /><button className="btn warn" type="submit">{p.status === "commenting" ? "댓글 취소" : "취소"}</button></form>}</td>
                 </tr>
               ))}
             </tbody>
@@ -350,6 +351,7 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
             <h2>예약 게시</h2>
             <label>캡션 (빈칸은 직접 채워 주세요)<textarea name="caption" defaultValue={caption} /></label>
             <label>게시 시각 (한국 시간)<input type="datetime-local" name="publishAt" defaultValue={defaultAt} required /></label>
+            <FirstCommentFields connected={!!user.ig} />
             {!user.ig && <div className="note">인스타 계정을 연결하지 않아 <b>데모 게시</b>로 동작해요. 실제 게시는 <Link href="/account">SNS → 계정 관리</Link>에서 연결해 주세요.</div>}
             <SubmitButton pendingText="예약하는 중…">예약하기</SubmitButton>
           </form>
