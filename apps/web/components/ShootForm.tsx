@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { signRefUploadAction } from "@/lib/actions";
 import { shrinkImage } from "@/lib/shrink";
 import { TrendPicker, type FormatCard, type TrendChoice } from "@/components/TrendPicker";
-import { STYLE_QUESTIONS, AI_ROLE_LABEL, type AiRole } from "@supportlab/core/content/style";
+import { STYLE_QUESTIONS, AI_ROLE_LABEL, geminiReelPrompt, youtubeUrl, type AiRole } from "@supportlab/core/content/style";
 
 type Answers = { pace?: string; caption?: string; music?: string; bpm?: number };
 
@@ -39,11 +39,50 @@ export function ShootForm(props: {
   /** 역할별 담당 AI 이름 */
   pipeline: Record<AiRole, string>;
   answers?: Answers;
+  refNotes?: string;
 }) {
   const router = useRouter();
   const [imgs, setImgs] = useState<Record<Kind, File[]>>({ ref: [], mood: [], subjectImg: [] });
   const [ref, setRef] = useState<{ cuts: number[]; frameKeys: string[]; durationSec: number; style?: { pace?: string; hook?: string; textStyle?: string; bpm?: number; keep?: string[] } } | null>(null);
   const [answers, setAnswers] = useState<Answers>(props.answers ?? {});
+  type LinkStyle = NonNullable<typeof ref>["style"];
+  const [linkRes, setLinkRes] = useState<{ style?: LinkStyle; note: string; needRecording?: boolean } | null>(null);
+  const [linkBusy, setLinkBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  const firstLink = (form: HTMLFormElement | null) =>
+    String((form?.elements.namedItem("links") as HTMLTextAreaElement | null)?.value ?? "").split(/\s+/).find((l) => /^https?:\/\//.test(l)) ?? "";
+
+  /** 링크 + 프롬프트를 Gemini에게: 유튜브는 앱이 바로 분석, 인스타는 Gemini 앱으로 안내 */
+  async function analyzeLink(e: React.MouseEvent<HTMLButtonElement>) {
+    const url = firstLink(e.currentTarget.form);
+    if (!url) return setLinkRes({ note: "위 칸에 참고 릴스 링크를 먼저 넣어 주세요.", needRecording: false });
+    setLinkBusy(true);
+    setLinkRes({ note: youtubeUrl(url) ? `${props.pipeline.analyze}가 링크의 영상을 보는 중… (최대 1분)` : "링크 확인 중…" });
+    try {
+      const res = await fetch("/api/studio/reflink", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url, answers }) });
+      const j = (await res.json()) as { error?: string; style?: LinkStyle; note?: string; needRecording?: boolean };
+      if (!res.ok) throw new Error(j.error ?? "링크를 분석하지 못했어요");
+      setLinkRes({ style: j.style, note: j.note ?? "", needRecording: j.needRecording });
+    } catch (err) {
+      setLinkRes({ note: err instanceof Error ? err.message : "링크를 분석하지 못했어요", needRecording: true });
+    } finally {
+      setLinkBusy(false);
+    }
+  }
+
+  /** Gemini 앱에서 직접: 링크가 들어간 프롬프트를 복사하고 Gemini를 연다 */
+  async function openGemini(e: React.MouseEvent<HTMLButtonElement>) {
+    const url = firstLink(e.currentTarget.form) || "(링크 없음)";
+    const text = geminiReelPrompt(url, answers as Parameters<typeof geminiReelPrompt>[1]);
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+    } catch {
+      window.prompt("아래 글을 복사해 Gemini에 붙여 넣어 주세요", text);
+    }
+    window.open("https://gemini.google.com/app", "_blank", "noopener");
+  }
   const [videoStatus, setVideoStatus] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -104,6 +143,7 @@ export function ShootForm(props: {
         fd.set("frameKeys", JSON.stringify(ref.frameKeys));
         if (ref.style) fd.set("style", JSON.stringify(ref.style));
       }
+      if (!ref?.style && linkRes?.style) fd.set("style", JSON.stringify(linkRes.style));
       fd.set("answers", JSON.stringify(answers));
       fd.set("trend", JSON.stringify(trend));
       const res = await fetch("/api/studio/plan", { method: "POST", body: fd });
@@ -195,6 +235,28 @@ export function ShootForm(props: {
             <label>링크 <span className="small muted">(여러 개면 줄을 바꿔서)</span>
               <textarea name="links" defaultValue={props.links} placeholder="https://www.instagram.com/reel/..." style={{ minHeight: 56 }} />
             </label>
+            <div className="grid" style={{ gap: 6 }}>
+              <div className="row" style={{ gap: 6 }}>
+                <button type="button" className="btn" disabled={busy || linkBusy} onClick={(e) => void analyzeLink(e)}>{linkBusy ? "분석하는 중…" : `🔍 링크를 ${props.pipeline.analyze}에게 보내 분석`}</button>
+                <button type="button" className="btn" disabled={busy} onClick={(e) => void openGemini(e)}>✨ Gemini 앱에서 분석</button>
+              </div>
+              <span className="small muted">유튜브 쇼츠 링크는 바로 분석해요. 인스타 릴스는 링크로 영상이 열리지 않아서, <b>Gemini 앱에서 분석</b>(프롬프트 복사 → 화면 녹화 첨부)이나 아래 <b>화면 녹화 올리기</b>를 써 주세요.</span>
+              {copied && <span className="small" role="status">✓ 링크가 들어간 분석 프롬프트를 복사했어요. 열린 Gemini에 붙여 넣고, 릴스 화면 녹화를 ＋로 첨부해 보내세요. 받은 답은 아래 칸에 붙여 넣으면 ChatGPT가 이어받아요.</span>}
+              {linkRes && (
+                <div className={`note small ${linkRes.style ? "" : "warn"}`} role="status">
+                  {linkRes.note}
+                  {linkRes.style && (
+                    <>
+                      {[linkRes.style.pace, linkRes.style.hook, linkRes.style.textStyle, linkRes.style.bpm ? `음악 약 ${linkRes.style.bpm} BPM` : ""].filter(Boolean).map((x) => <div key={x}>· {x}</div>)}
+                      {linkRes.style.keep?.length ? <div>따라 할 것: {linkRes.style.keep.join(" / ")}</div> : null}
+                    </>
+                  )}
+                </div>
+              )}
+              <label className="small">Gemini 답 붙여 넣기 <span className="muted">(선택 · Gemini 앱에서 받은 분석을 그대로)</span>
+                <textarea name="refNotes" defaultValue={props.refNotes} maxLength={6000} placeholder="Gemini가 준 타임라인·자막·리듬 분석을 붙여 넣으세요" style={{ minHeight: 72 }} />
+              </label>
+            </div>
             <Pick kind="ref" label="캡처" hint="릴스를 보면서 장면이 바뀔 때마다 3~6장 캡처해 올려 주세요. 구도·자막 위치·분위기를 읽어요." />
           </div>
           <aside className="ex" aria-label="참고 릴스 예시">

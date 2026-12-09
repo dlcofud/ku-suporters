@@ -81,6 +81,9 @@ export async function POST(req: Request) {
   const nearest = ([15, 20, 30] as const).reduce((p, c) => (Math.abs(c - target) < Math.abs(p - target) ? c : p));
   const answers = content.cleanAnswers(parseJson<unknown>("answers", {}));
   brief.answers = answers;
+  // Gemini 앱에서 받아 붙여 넣은 분석 글
+  const refNotes = text("refNotes", 6000);
+  if (refNotes) brief.refNotes = refNotes;
   // ① 참고 영상 분석(Gemini)이 화면 녹화 단계에서 이미 끝났으면 그 결과를 받는다
   const given = content.normalizeStyle(parseJson<unknown>("style", null));
   const who = aiPipeline();
@@ -93,7 +96,7 @@ export async function POST(req: Request) {
       let style = given ? content.applyAnswers(given, answers) : undefined;
       let extra = { inputTokens: 0, outputTokens: 0 };
       // ① 영상이 없을 때: 장면 사진·분위기 사진을 분석 담당이 먼저 본다
-      if (!style && (images.ref.length || images.mood.length || links.length)) {
+      if (!style && (images.ref.length || images.mood.length || (links.length && !refNotes))) {
         const a = await content.analyzeStyleAI(getLLMFor("analyze"), { frames: images.ref, mood: images.mood, links, refCuts, answers });
         extra = a.usage;
         if (a.source === "ai") {
@@ -122,7 +125,7 @@ export async function POST(req: Request) {
   );
 
   await repo.setScenes(user.id, planItemId, r.value.scenes);
-  item.shoot = { refLinks: links, script: script || undefined, subject: subject || undefined, targetSec, analysis: r.source === "ai" ? r.value.analysis : undefined, refCuts: refCuts.length ? refCuts : undefined, format: fmt?.id, trendKeywords: trendKeywords.length ? trendKeywords : undefined, styleAnswers: Object.keys(answers).length ? answers : undefined, by: r.source === "ai" ? { analyze: analyzed ? who.analyze : undefined, plan: who.plan } : undefined, at: new Date().toISOString() };
+  item.shoot = { refLinks: links, script: script || undefined, subject: subject || undefined, targetSec, analysis: r.source === "ai" ? r.value.analysis : undefined, refCuts: refCuts.length ? refCuts : undefined, format: fmt?.id, trendKeywords: trendKeywords.length ? trendKeywords : undefined, styleAnswers: Object.keys(answers).length ? answers : undefined, refNotes: refNotes || undefined, by: r.source === "ai" ? { analyze: analyzed ? who.analyze : undefined, plan: who.plan } : undefined, at: new Date().toISOString() };
   // 고른 글의 단어를 기억해 다음 검색 때 비슷한 글을 위로 올린다
   if (tone.examples.length) {
     const liked = tone.examples.flatMap((t) => account.extractKeywords(t, 6)).filter((w) => !w.startsWith("@"));

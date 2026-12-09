@@ -82,3 +82,53 @@ export function snapToBeats(durations: number[], bpm: number, targetSec?: number
   }
   return beats.map((b) => Math.round(b * beat * 100) / 100);
 }
+
+/** 공개 유튜브(쇼츠 포함) 주소면 Gemini가 읽는 모양(watch?v=)으로, 아니면 undefined */
+export function youtubeUrl(raw: string): string | undefined {
+  let u: URL;
+  try {
+    u = new URL(raw.trim());
+  } catch {
+    return undefined;
+  }
+  const host = u.hostname.replace(/^(www\.|m\.)/, "");
+  let id: string | null = null;
+  if (host === "youtu.be") id = u.pathname.slice(1).split("/")[0] ?? null;
+  else if (host === "youtube.com") id = u.pathname.startsWith("/shorts/") ? (u.pathname.split("/")[2] ?? null) : u.searchParams.get("v");
+  return id && /^[\w-]{6,20}$/.test(id) ? `https://www.youtube.com/watch?v=${id}` : undefined;
+}
+
+export function isInstagramUrl(raw: string): boolean {
+  try {
+    return /(^|\.)instagram\.com$/.test(new URL(raw.trim()).hostname);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Gemini 앱에 붙여 넣을 참고 릴스 분석 프롬프트 (링크 + 고른 답).
+ * 인스타 영상은 링크로 열리지 않아서, 화면 녹화를 함께 첨부하라고 안내한다.
+ */
+export function geminiReelPrompt(link: string, answers: StyleAnswers = {}): string {
+  const pick = (k: keyof typeof STYLE_QUESTIONS) => STYLE_QUESTIONS[k].options.find((o) => o.id === answers[k])?.label;
+  const wants = [pick("pace") && `컷 속도: ${pick("pace")}`, pick("caption") && `자막: ${pick("caption")}`, answers.music === "bpm" && answers.bpm ? `음악: ${answers.bpm} BPM` : pick("music") && `음악: ${pick("music")}`].filter(Boolean);
+  return [
+    `참고 릴스: ${link}`,
+    "(인스타 링크는 열리지 않을 수 있어요. 이 릴스를 화면 녹화한 영상을 함께 첨부했어요. 영상을 기준으로 분석해 주세요.)",
+    "",
+    "첨부한 영상을 처음부터 끝까지 소리까지 보고, 이 릴스가 왜 끝까지 보게 만드는지 '편집 방식'만 분석해 줘. 내용을 베끼려는 게 아니라 형식을 배우려는 거야.",
+    "",
+    "1. 0~2초 훅: 화면·첫 자막·소리, 왜 손가락을 멈추게 하는지 한 줄",
+    "2. 초 단위 타임라인 표: [시작~끝 초 | 화면 | 화면 글자 | 컷/전환 | 소리·음악 | 역할(훅/문제/과정/결과/마무리)]",
+    "3. 리듬: 평균 컷 길이, 컷이 박자에 맞는지, 대략적인 BPM",
+    "4. 자막: 위치(위·가운데·아래), 크기·굵기, 한 번에 나오는 글자 수, 말투, 강조 방식",
+    "5. 계속 보게 하는 장치: 몇 초마다 무엇이 바뀌는지",
+    "6. 친구에게 DM으로 보내고 싶게 만드는 지점",
+    "7. 내가 따라 할 규칙 5개 (짧은 명령형)",
+    "8. 이 릴스의 약점 2개",
+    ...(wants.length ? ["", `참고로 나는 이렇게 만들고 싶어: ${wants.join(", ")}. 분석과 다르면 어떻게 바꾸면 좋을지도 알려 줘.`] : []),
+    "",
+    "모르는 건 추측하지 말고 '확인 못 함'이라고 써.",
+  ].join("\n");
+}

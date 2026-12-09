@@ -198,6 +198,7 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
           aiLabel={ai.mode === "demo" ? "AI가 연결되지 않아 기본 장면 틀로 만들어요." : `${pipe.analyze === pipe.plan ? pipe.plan : `${pipe.analyze} 분석 → ${pipe.plan}`}가 만들어요 · 20~60초`}
           pipeline={pipe}
           answers={item.shoot?.styleAnswers}
+          refNotes={item.shoot?.refNotes}
           formats={[...(await libraryFormats()), ...trends.REEL_FORMATS].map((f) => ({ id: f.id, name: f.name, desc: f.desc, hook: f.hook, fit: f.fit, example: f.example, cuts: f.cuts, fresh: f.id.startsWith(trends.LIB_PREFIX) }))}
           trendKeywords={[...new Set([item.shoot?.trendKeywords ?? [], act.accountKit?.lab?.brew?.word ? [trends.splitCompound(act.accountKit.lab.brew.word).join(" ")] : [], item.product ? [item.product] : []].flat())].slice(0, 3)}
           xOn={xTrendsOn()}

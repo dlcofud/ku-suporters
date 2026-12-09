@@ -98,6 +98,8 @@ export interface ShootMemo {
   trendKeywords?: string[];
   /** 스타일 질문에 고른 답 */
   styleAnswers?: StyleAnswers;
+  /** Gemini 앱에서 받아 붙여 넣은 참고 릴스 분석 */
+  refNotes?: string;
   /** 어느 AI가 무엇을 했는지 (예: { analyze: "Gemini", plan: "ChatGPT" }) */
   by?: Partial<Record<"analyze" | "plan" | "edit", string>>;
   at: string;
