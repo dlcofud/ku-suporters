@@ -9,7 +9,7 @@
  * Node 전용 API를 쓰지 않는다.
  */
 import type { LLMClient, LLMImage } from "../llm/index.js";
-import type { ShootAnalysis } from "../planner/index.js";
+import type { ShootAnalysis, StyleAnswers } from "../planner/index.js";
 import { extractJson } from "../llm/index.js";
 import type { ContentFormat } from "../shared.js";
 import type { NoticeAnalysis } from "../notice/index.js";
@@ -402,6 +402,10 @@ export interface ShootBrief extends ContentBrief {
   trendTone?: { style: string[]; phrases: string[]; examples: string[] };
   /** AI가 안 될 때 쓸 장면 (형식 카드에서 만든 것). 없으면 기본 장면 틀 */
   fallbackScenes?: Scene[];
+  /** 다른 AI(영상 분석 담당)가 이미 끝낸 참고 영상 분석. 있으면 다시 분석하지 않고 이어받는다 */
+  style?: ShootAnalysis;
+  /** 스타일 질문 답 */
+  answers?: StyleAnswers;
 }
 
 export interface ShootPlan {
@@ -479,6 +483,10 @@ export function buildShootPrompt(b: ShootBrief, img: { ref: number; mood: number
     "- 사용자 경험(아이디어·대본)이 중심입니다. 트렌드 표현은 자연스러울 때만 한두 개 섞고, 억지로 넣지 않습니다.",
     "- AI 티 나는 말 금지: '~해보세요!', '꿀팁 대방출', '완벽한', '필수템', '여러분' 남발, 같은 어미 반복.",
     "",
+    "[이미 끝난 분석]",
+    "- 참고분석이 있으면 다른 AI가 참고 영상을 직접 보고 정리한 것입니다. 다시 분석하지 말고 그대로 따르세요: 구간(sections)의 흐름과 길이, 훅 방식, 자막 말투, keep의 편집 요소.",
+    "- 스타일질문 답이 참고분석과 다르면 사용자 답을 우선합니다 (pace: slow=장면 2~3초, normal=1.5~2초, fast=1초 안팎).",
+    "",
     "[분위기 사진 읽기]",
     "- 분위기 사진의 색감·빛·구도·소품 배치를 mood와 palette(대표 색 3~5개, #RRGGBB)로 정리하고, 장면마다 light에 반영합니다.",
     "",
@@ -512,6 +520,8 @@ export function buildShootPrompt(b: ShootBrief, img: { ref: number; mood: number
       찍을대상과소품: b.subject?.trim() || "(설명 없음)",
       목표길이초: target,
       트렌드형식: b.trendFormat ?? "(고르지 않음)",
+      참고분석: b.style ?? "(없음 — 사진으로 직접 분석해 주세요)",
+      스타일질문: b.answers ?? {},
       요즘말투: b.trendTone ? { 특징: b.trendTone.style, 자주나온표현: b.trendTone.phrases.slice(0, 8), 말투예시_복사금지: b.trendTone.examples.slice(0, 3) } : "(없음)",
       함께보낸사진: { [`참고 장면 (처음 ${img.ref}장)`]: img.ref, [`분위기 사진 (다음 ${img.mood}장)`]: img.mood, [`대상·소품 사진 (마지막 ${img.subject}장)`]: img.subject },
       공고: noticeLines(b.notice),
@@ -605,6 +615,12 @@ export async function planShootAI(llm: LLMClient, b: ShootBrief, images: ShootIm
   const plan = normalizeShoot(raw, b);
   if (!plan) return { value: fallback(), source: "rules", usage, tier: llm.tier, note: "AI 답이 촬영 가이드 모양이 아니어서 기본 장면 틀을 드렸어요." };
   // 캡션에 지어낸 숫자가 있으면 그 캡션은 버린다
+  // 영상 분석 담당이 끝낸 분석은 그대로 이어받고, 기획 AI가 채운 칸으로 빈 곳만 메운다
+  if (b.style) {
+    const keep = b.style;
+    const pick = (k: "pace" | "hook" | "textStyle" | "mood" | "sound" | "structure") => keep[k] || plan.analysis[k];
+    plan.analysis = { ...plan.analysis, ...keep, pace: pick("pace"), hook: pick("hook"), textStyle: pick("textStyle"), mood: pick("mood"), sound: pick("sound"), structure: pick("structure"), palette: keep.palette.length ? keep.palette : plan.analysis.palette };
+  }
   const bad = inventedNumbers(plan.caption, [b.script ?? "", b.subject ?? "", b.idea ?? "", b.title, b.product]);
   if (bad.length) plan.caption = "";
   const note = !llm.vision && (images.ref.length + images.mood.length + images.subject.length) ? "지금 연결된 AI는 사진을 읽지 못해 링크와 글만 봤어요." : undefined;

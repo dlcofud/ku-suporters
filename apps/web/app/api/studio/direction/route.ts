@@ -1,6 +1,7 @@
 import { content } from "@supportlab/core";
 import { repo } from "@/lib/repo";
 import { withCredits, briefFor } from "@/lib/aiwork";
+import { getLLMFor, aiPipeline } from "@/lib/llm";
 import { feedCtx } from "@/lib/feed";
 import { findFormat } from "@/lib/reels";
 
@@ -26,11 +27,13 @@ export async function POST(req: Request) {
   const a = item.shoot?.analysis;
   const dctx: content.DirectionContext = {
     format: f ? { id: f.id, name: f.name, textStyle: f.textStyle, structure: f.structure } : undefined,
-    analysis: a ? { pace: a.pace, textStyle: a.textStyle, mood: a.mood, color: a.palette?.[0] } : undefined,
+    analysis: a ? { pace: a.pace, textStyle: a.textStyle, mood: a.mood, color: a.palette?.[0], captionStyle: a.captionStyle, captionPos: a.captionPos, transitions: a.transitions, bpm: a.bpm, cutOnBeat: a.cutOnBeat, keep: a.keep } : undefined,
   };
   const brief = briefFor(act, item, item.product ?? act.name.split(" ")[0] ?? "", item.idea);
-  const r = await withCredits(user.id, "content_draft", (llm) => content.directionAI(llm, brief, scenes, dctx), () => content.fallbackDirection(scenes, f?.id, brief.product, dctx.analysis?.color));
+  // ③ 편집 연출 담당 (AI_EDIT_PROVIDER: claude 또는 openai)
+  const r = await withCredits(user.id, "content_draft", () => content.directionAI(getLLMFor("edit"), brief, scenes, dctx), () => content.fallbackDirection(scenes, f?.id, brief.product, dctx.analysis?.color, dctx.analysis ?? {}));
   item.direction = r.value;
+  if (item.shoot && r.source === "ai") item.shoot.by = { ...(item.shoot.by ?? {}), edit: aiPipeline().edit };
   await repo.saveActivity(act);
   return Response.json({ ok: true, source: r.source, note: r.note, direction: r.value });
 }

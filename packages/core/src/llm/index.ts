@@ -15,14 +15,14 @@ export interface LLMRequest {
    * 객체마다 additionalProperties:false, required 를 모두 적어야 한다. minimum/maxLength 같은 제약은 쓰지 않는다.
    */
   schema?: Record<string, unknown>;
-  /** 함께 보낼 이미지·PDF (이미지를 읽을 수 있는 모델만, vision이 true인 클라이언트. PDF는 Gemini·Claude만) */
+  /** 함께 보낼 이미지·PDF·영상 (이미지를 읽을 수 있는 모델만, vision이 true인 클라이언트. PDF는 Gemini·Claude·OpenAI, 영상은 video가 true인 클라이언트(Gemini)만 — 나머지는 영상을 빼고 보낸다) */
   images?: LLMImage[];
   /** 이 요청만 기다리는 시간을 바꿀 때 (지원하는 클라이언트만, 지금은 Gemini) */
   timeoutMs?: number;
 }
 
 export interface LLMImage {
-  mediaType: "image/png" | "image/jpeg" | "image/webp" | "image/gif" | "application/pdf";
+  mediaType: "image/png" | "image/jpeg" | "image/webp" | "image/gif" | "application/pdf" | "video/mp4" | "video/webm" | "video/quicktime";
   /** base64 (data: 접두어 없이) */
   data: string;
 }
@@ -42,7 +42,14 @@ export interface LLMClient {
   readonly tier: "local" | "paid";
   /** 이미지를 함께 읽을 수 있는지 */
   readonly vision?: boolean;
+  /** 영상(소리 포함)을 직접 볼 수 있는지 (Gemini) */
+  readonly video?: boolean;
   complete(req: LLMRequest): Promise<LLMResponse>;
+}
+
+/** 영상을 못 보는 클라이언트용: 영상은 빼고 이미지·PDF만 */
+export function stillsOnly(images: LLMImage[] | undefined): LLMImage[] {
+  return (images ?? []).filter((i) => !i.mediaType.startsWith("video/"));
 }
 
 /** 대략적인 토큰 수 추정. 한국어는 글자당 토큰이 많아 보수적으로 잡는다. */
@@ -104,7 +111,7 @@ export class OllamaClient implements LLMClient {
         options: { num_predict: req.maxOutputTokens, num_ctx: this.numCtx, temperature: req.schema || req.json ? 0.2 : 0.7 },
         messages: [
           { role: "system", content: system },
-          { role: "user", content: req.user, ...(req.images?.some((i) => i.mediaType !== "application/pdf") ? { images: req.images.filter((i) => i.mediaType !== "application/pdf").map((i) => i.data) } : {}) },
+          { role: "user", content: req.user, ...(stillsOnly(req.images).some((i) => i.mediaType !== "application/pdf") ? { images: stillsOnly(req.images).filter((i) => i.mediaType !== "application/pdf").map((i) => i.data) } : {}) },
         ],
       }),
     }).catch((e: unknown) => {
@@ -153,9 +160,9 @@ export class AnthropicClient implements LLMClient {
       messages: [
         {
           role: "user",
-          content: req.images?.length
+          content: stillsOnly(req.images).length
             ? [
-                ...req.images.map((i) =>
+                ...stillsOnly(req.images).map((i) =>
                   i.mediaType === "application/pdf"
                     ? { type: "document", source: { type: "base64", media_type: i.mediaType, data: i.data } }
                     : { type: "image", source: { type: "base64", media_type: i.mediaType, data: i.data } },
@@ -212,6 +219,7 @@ export class AnthropicClient implements LLMClient {
 export class GeminiClient implements LLMClient {
   readonly tier = "paid" as const;
   readonly vision = true;
+  readonly video = true;
   constructor(
     private readonly apiKey: string,
     /** 기본은 구글이 최신 Flash로 바꿔 주는 별칭. GEMINI_MODEL로 고정할 수 있다 */
@@ -351,6 +359,77 @@ export class GeminiClient implements LLMClient {
       outputTokens: (u?.candidatesTokenCount ?? estimateTokens(text)) + (u?.thoughtsTokenCount ?? 0),
       model: data.modelVersion ?? model,
       finishReason: cand?.finishReason,
+    };
+  }
+}
+
+/**
+ * OpenAI API 클라이언트 (Responses API, fetch만 사용).
+ * - schema를 주면 구조화 출력(text.format = json_schema, strict)으로 깨지지 않는 JSON을 받는다.
+ * - 이미지·PDF는 data URL로 보낸다. 영상은 보내지 않는다 (영상 분석은 Gemini가 맡는다).
+ * 키는 서버 환경 변수(OPENAI_API_KEY)로만 넘긴다. 브라우저에서 만들지 말 것.
+ */
+export class OpenAIClient implements LLMClient {
+  readonly tier = "paid" as const;
+  readonly vision = true;
+  constructor(
+    private readonly apiKey: string,
+    readonly model: string = "gpt-6.2-sol",
+    private readonly opts: { baseUrl?: string; fetchImpl?: typeof fetch; timeoutMs?: number } = {},
+  ) {
+    if (!apiKey) throw new Error("OPENAI_API_KEY가 비어 있어요");
+  }
+  async complete(req: LLMRequest): Promise<LLMResponse> {
+    const parts: Record<string, unknown>[] = stillsOnly(req.images).map((i) =>
+      i.mediaType === "application/pdf"
+        ? { type: "input_file", filename: "document.pdf", file_data: `data:${i.mediaType};base64,${i.data}` }
+        : { type: "input_image", image_url: `data:${i.mediaType};base64,${i.data}` },
+    );
+    parts.push({ type: "input_text", text: req.user });
+    const body: Record<string, unknown> = {
+      model: this.model,
+      instructions: req.json && !req.schema ? `${req.system}\n\nJSON 객체 하나만 출력하세요. 다른 말은 쓰지 마세요.` : req.system,
+      input: [{ role: "user", content: parts }],
+      max_output_tokens: req.maxOutputTokens,
+      store: false,
+    };
+    if (req.schema) body.text = { format: { type: "json_schema", name: "result", schema: req.schema, strict: true } };
+    else if (req.json) body.text = { format: { type: "json_object" } };
+    const f = this.opts.fetchImpl ?? fetch;
+    let res: Response;
+    try {
+      res = await f(`${this.opts.baseUrl ?? "https://api.openai.com"}/v1/responses`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${this.apiKey}` },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(req.timeoutMs ?? this.opts.timeoutMs ?? 45_000),
+      });
+    } catch (e) {
+      throw new Error(`OpenAI에 연결하지 못했어요: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    if (!res.ok) {
+      const detail = await res.text().catch(() => "");
+      if (res.status === 401) throw new Error("OpenAI API 키가 맞지 않아요. OPENAI_API_KEY를 확인해 주세요");
+      if (res.status === 404) throw new Error(`OpenAI에 '${this.model}' 모델이 없어요. OPENAI_MODEL을 확인해 주세요`);
+      if (res.status === 429) throw new Error("OpenAI 사용량 한도를 넘었어요. 잠시 뒤 다시 시도해 주세요");
+      throw new Error(`OpenAI API 오류 ${res.status}: ${detail.slice(0, 300)}`);
+    }
+    const data = (await res.json()) as {
+      output?: { type: string; content?: { type: string; text?: string; refusal?: string }[] }[];
+      usage?: { input_tokens?: number; output_tokens?: number };
+      status?: string;
+      incomplete_details?: { reason?: string };
+      model?: string;
+    };
+    const contents = (data.output ?? []).filter((o) => o.type === "message").flatMap((o) => o.content ?? []);
+    if (contents.some((c) => c.type === "refusal")) throw new Error("모델이 이 요청을 처리하지 않았어요");
+    const text = contents.filter((c) => c.type === "output_text").map((c) => c.text ?? "").join("");
+    return {
+      text,
+      inputTokens: data.usage?.input_tokens ?? estimateTokens(req.system + req.user),
+      outputTokens: data.usage?.output_tokens ?? estimateTokens(text),
+      model: data.model ?? this.model,
+      finishReason: data.status === "incomplete" ? (data.incomplete_details?.reason ?? "incomplete").toUpperCase() : "STOP",
     };
   }
 }

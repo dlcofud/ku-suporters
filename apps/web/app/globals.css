@@ -767,3 +767,8 @@ button.nav.parent.on-parent{color:#fff;font-weight:800}
 .review-list .rv-error .tag{background:#FFE1DC;color:#9B1C0E}
 .review-list .rv-doubt .tag{background:#FFF1C9}
 .review-list .rv-idea .tag{background:#E7F0FF}
+.ai-pipe{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.ai-pipe li{display:grid;gap:0;padding:6px 10px;border:1.5px solid var(--line);border-radius:10px;background:var(--surface);min-width:96px}
+.ai-pipe li+li::before{content:"→";position:absolute;margin-left:-20px;margin-top:8px;color:var(--muted)}
+.ai-pipe li{position:relative}
+.ai-pipe li+li{margin-left:14px}
