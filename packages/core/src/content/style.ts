@@ -15,6 +15,8 @@ import { PACE_SEC } from "./style-shared.js";
 export interface StyleInput {
   /** 화면 녹화 영상 (영상을 보는 모델만) */
   video?: LLMImage;
+  /** 공개 유튜브 영상 주소 (영상을 보는 모델만 링크로 직접 본다) */
+  videoUrl?: string;
   /** 영상에서 뽑은 장면 사진 (영상을 못 보는 모델일 때) */
   frames: LLMImage[];
   /** 분위기 사진 (핀터레스트 등) */
@@ -147,14 +149,15 @@ export function applyAnswers(a: ShootAnalysis, answers: StyleAnswers = {}): Shoo
 export async function analyzeStyleAI(llm: LLMClient, i: StyleInput): Promise<AiResult<ShootAnalysis>> {
   const fb = applyAnswers(fallbackStyle(i.refCuts, i.answers), i.answers);
   const NO = { inputTokens: 0, outputTokens: 0 };
-  const useVideo = !!(i.video && llm.video);
+  const useUrl = !!(i.videoUrl && llm.video);
+  const useVideo = !!((i.video || useUrl) && llm.video);
   const stills = llm.vision ? [...(useVideo ? [] : i.frames), ...i.mood] : [];
-  const media = [...(useVideo ? [i.video!] : []), ...stills];
-  if (!media.length && !i.links.length) return { value: fb, source: "rules", usage: NO, tier: llm.tier, note: "참고 영상·사진이 없어 고른 답으로만 정했어요." };
+  const media = [...(useVideo && i.video ? [i.video] : []), ...stills];
+  if (!media.length && !i.links.length && !useUrl) return { value: fb, source: "rules", usage: NO, tier: llm.tier, note: "참고 영상·사진이 없어 고른 답으로만 정했어요." };
   const { system, user } = buildStylePrompt(i, { video: useVideo, frames: useVideo ? 0 : llm.vision ? i.frames.length : 0, mood: llm.vision ? i.mood.length : 0 });
   let res;
   try {
-    res = await llm.complete({ system, user, maxOutputTokens: 1600, json: true, schema: SCHEMA as unknown as Record<string, unknown>, timeoutMs: 40_000, ...(media.length ? { images: media } : {}) });
+    res = await llm.complete({ system, user, maxOutputTokens: 1600, json: true, schema: SCHEMA as unknown as Record<string, unknown>, timeoutMs: 40_000, ...(media.length ? { images: media } : {}), ...(useUrl ? { videoUrl: i.videoUrl } : {}) });
   } catch (e) {
     return { value: fb, source: "rules", usage: NO, tier: llm.tier, note: `참고 영상 분석에 실패해 잰 컷 길이로만 정했어요. (${e instanceof Error ? e.message.slice(0, 80) : ""})` };
   }
@@ -167,5 +170,5 @@ export async function analyzeStyleAI(llm: LLMClient, i: StyleInput): Promise<AiR
   }
   const a = normalizeStyle(raw);
   if (!a) return { value: fb, source: "rules", usage, tier: llm.tier, note: "분석 결과 모양이 맞지 않아 잰 컷 길이로만 정했어요." };
-  return { value: applyAnswers(a, i.answers), source: "ai", usage, tier: llm.tier, note: useVideo ? undefined : i.video ? "연결된 AI가 영상을 못 봐서 장면 사진으로 분석했어요." : undefined };
+  return { value: applyAnswers(a, i.answers), source: "ai", usage, tier: llm.tier, note: useVideo ? undefined : i.video || i.videoUrl ? "연결된 AI가 영상을 못 봐서 영상 없이 분석했어요." : undefined };
 }

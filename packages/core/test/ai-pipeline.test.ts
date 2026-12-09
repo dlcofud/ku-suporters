@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { OpenAIClient, AnthropicClient, GeminiClient, type LLMClient, type LLMRequest } from "../src/llm/index.js";
 import { analyzeStyleAI, normalizeStyle, applyAnswers, fallbackStyle } from "../src/content/style.js";
-import { snapToBeats, cleanAnswers } from "../src/content/style-shared.js";
+import { snapToBeats, cleanAnswers, youtubeUrl, isInstagramUrl, geminiReelPrompt } from "../src/content/style-shared.js";
 import { planShootAI, type ShootBrief } from "../src/content/ai.js";
 import { fallbackDirection } from "../src/content/direction.js";
 
@@ -80,7 +80,7 @@ describe("참고 영상 분석 (Gemini 역할)", () => {
     expect(r1.source).toBe("ai");
     const r2 = await analyzeStyleAI(mk(false), { video, frames: [img, img], mood: [], links: [] });
     expect(seen[1]!.images).toHaveLength(2);
-    expect(r2.note).toContain("장면 사진");
+    expect(r2.note).toContain("영상 없이");
   });
   it("자료가 없으면 AI를 부르지 않고 답으로만 정한다", async () => {
     const llm: LLMClient = { model: "m", tier: "paid", async complete() { throw new Error("불리면 안 됨"); } };
@@ -105,5 +105,32 @@ describe("이어받기: 분석 → 기획 → 편집", () => {
     const d = fallbackDirection([{ role: "hook", onScreenText: "a", durationSec: 1 }, { role: "demo", onScreenText: "b", durationSec: 1 }, { role: "result", onScreenText: "c", durationSec: 1 }], "pov", "", "#FFE45C", { captionStyle: "minimal", captionPos: "top", transitions: ["fade"] });
     expect(d).toMatchObject({ captionStyle: "minimal", captionPos: "top" });
     expect(d.scenes.slice(1).map((s) => s.transition)).toEqual(["fade", "fade"]);
+  });
+});
+
+describe("링크 + 프롬프트 → Gemini", () => {
+  it("유튜브·쇼츠 주소를 Gemini가 읽는 모양으로 바꾸고, 인스타는 구분한다", () => {
+    expect(youtubeUrl("https://www.youtube.com/shorts/abcDEF12345?feature=share")).toBe("https://www.youtube.com/watch?v=abcDEF12345");
+    expect(youtubeUrl("https://youtu.be/abcDEF12345")).toBe("https://www.youtube.com/watch?v=abcDEF12345");
+    expect(youtubeUrl("https://m.youtube.com/watch?v=abcDEF12345")).toBe("https://www.youtube.com/watch?v=abcDEF12345");
+    expect(youtubeUrl("https://www.instagram.com/reel/Cx1/")).toBeUndefined();
+    expect(youtubeUrl("아무말")).toBeUndefined();
+    expect(isInstagramUrl("https://www.instagram.com/reel/Cx1/")).toBe(true);
+    expect(isInstagramUrl("https://evil.com/instagram.com")).toBe(false);
+  });
+  it("Gemini 앱 프롬프트에 링크·고른 답·녹화 첨부 안내가 들어간다", () => {
+    const p = geminiReelPrompt("https://www.instagram.com/reel/Cx1/", { pace: "fast", music: "bpm", bpm: 120 });
+    expect(p).toContain("https://www.instagram.com/reel/Cx1/");
+    expect(p).toContain("화면 녹화");
+    expect(p).toContain("컷 속도: 빠르게");
+    expect(p).toContain("120 BPM");
+    expect(p).toContain("초 단위 타임라인");
+  });
+  it("유튜브 링크는 Gemini 요청에 영상 주소로 실린다", async () => {
+    let body: { contents: { parts: Record<string, { file_uri?: string }>[] }[] } | undefined;
+    const g = new GeminiClient("k", "m", { fallbackModels: [], fetchImpl: (async (_u: string, i: RequestInit) => { body = JSON.parse(String(i.body)); return okJson({ candidates: [{ content: { parts: [{ text: JSON.stringify({ pace: "빠름", hook: "결과부터", textStyle: "", mood: "", palette: [], sound: "", structure: "", bpm: 0, cutOnBeat: false, captionStyle: "pop", captionPos: "middle", transitions: ["cut"], sections: [], keep: [] }) }] } }] }); }) as unknown as typeof fetch });
+    const r = await analyzeStyleAI(g, { videoUrl: "https://www.youtube.com/watch?v=abcDEF12345", frames: [], mood: [], links: [] });
+    expect(body!.contents[0]!.parts[0]!.file_data!.file_uri).toBe("https://www.youtube.com/watch?v=abcDEF12345");
+    expect(r.source).toBe("ai");
   });
 });

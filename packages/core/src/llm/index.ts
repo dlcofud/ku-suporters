@@ -17,6 +17,8 @@ export interface LLMRequest {
   schema?: Record<string, unknown>;
   /** 함께 보낼 이미지·PDF·영상 (이미지를 읽을 수 있는 모델만, vision이 true인 클라이언트. PDF는 Gemini·Claude·OpenAI, 영상은 video가 true인 클라이언트(Gemini)만 — 나머지는 영상을 빼고 보낸다) */
   images?: LLMImage[];
+  /** 공개 유튜브 영상 주소 (Gemini만 링크로 영상을 직접 본다. 다른 클라이언트는 무시) */
+  videoUrl?: string;
   /** 이 요청만 기다리는 시간을 바꿀 때 (지원하는 클라이언트만, 지금은 Gemini) */
   timeoutMs?: number;
 }
@@ -258,7 +260,11 @@ export class GeminiClient implements LLMClient {
       contents: [
         {
           role: "user",
-          parts: [...(req.images ?? []).map((i) => ({ inline_data: { mime_type: i.mediaType, data: i.data } })), { text: req.user }],
+          parts: [
+            ...(req.videoUrl ? [{ file_data: { file_uri: req.videoUrl } }] : []),
+            ...(req.images ?? []).map((i) => ({ inline_data: { mime_type: i.mediaType, data: i.data } })),
+            { text: req.user },
+          ],
         },
       ],
       generationConfig: {
