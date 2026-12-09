@@ -134,3 +134,26 @@ describe("링크 + 프롬프트 → Gemini", () => {
     expect(r.source).toBe("ai");
   });
 });
+
+import { reelShortcode, safeVideoUrl, readReelItem } from "../src/content/reel-link.js";
+describe("인스타 릴스 링크 (Apify)", () => {
+  it("릴스·게시물 링크에서 짧은 코드를 꺼낸다", () => {
+    expect(reelShortcode("https://www.instagram.com/reel/DdEsW1ItqpI/?igsh=abc")).toBe("DdEsW1ItqpI");
+    expect(reelShortcode("https://instagram.com/someone/reel/DdEsW1ItqpI")).toBe("DdEsW1ItqpI");
+    expect(reelShortcode("https://www.instagram.com/p/AbCdEfG1/")).toBe("AbCdEfG1");
+    expect(reelShortcode("https://www.instagram.com/natgeo/")).toBeUndefined();
+    expect(reelShortcode("https://evil.com/reel/AbCdEfG1")).toBeUndefined();
+  });
+  it("영상 주소는 인스타·페북 CDN과 Apify만 받는다", () => {
+    expect(safeVideoUrl("https://scontent.cdninstagram.com/v/a.mp4")).toBeTruthy();
+    expect(safeVideoUrl("https://video.fbcdn.net/a.mp4")).toBeTruthy();
+    expect(safeVideoUrl("http://scontent.cdninstagram.com/a.mp4")).toBeUndefined();
+    expect(safeVideoUrl("https://169.254.169.254/latest")).toBeUndefined();
+    expect(safeVideoUrl("https://cdninstagram.com.evil.io/a.mp4")).toBeUndefined();
+  });
+  it("Apify 결과에서 영상 주소와 조회수·음악을 꺼낸다", () => {
+    const r = readReelItem({ videoUrl: "https://scontent.cdninstagram.com/v/a.mp4", videoPlayCount: 12000, likesCount: 300, videoDuration: 14.2, musicInfo: { song_name: "Song", artist_name: "Artist" }, caption: "c" });
+    expect(r).toEqual({ videoUrl: "https://scontent.cdninstagram.com/v/a.mp4", meta: { caption: "c", views: 12000, likes: 300, comments: undefined, durationSec: 14.2, music: "Song - Artist", owner: undefined } });
+    expect(readReelItem({ videoUrl: "https://evil.com/a.mp4" }).videoUrl).toBeUndefined();
+  });
+});

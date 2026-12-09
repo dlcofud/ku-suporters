@@ -1,7 +1,8 @@
 /** 릴리즈 노트. 새 기능을 합칠 때 맨 위에 한 줄씩 추가해 주세요. */
-export const APP_VERSION = "0.37.0";
+export const APP_VERSION = "0.38.0";
 
 export const RELEASES: { version: string; date: string; items: string[] }[] = [
+  { version: "0.38.0", date: "2026-12-09", items: ["참고 릴스 링크만 넣으면 분석해요: 인스타 릴스·유튜브 쇼츠 링크를 넣고 누르면 영상을 받아 Gemini가 소리까지 보고 컷 리듬·자막·박자를 정리해요 (공개 계정만, 영상은 분석 뒤 바로 지워요)"] },
   {
     version: "0.37.0",
     date: "2026-12-09",

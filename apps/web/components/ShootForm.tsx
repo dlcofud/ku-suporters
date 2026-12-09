@@ -46,7 +46,8 @@ export function ShootForm(props: {
   const [ref, setRef] = useState<{ cuts: number[]; frameKeys: string[]; durationSec: number; style?: { pace?: string; hook?: string; textStyle?: string; bpm?: number; keep?: string[] } } | null>(null);
   const [answers, setAnswers] = useState<Answers>(props.answers ?? {});
   type LinkStyle = NonNullable<typeof ref>["style"];
-  const [linkRes, setLinkRes] = useState<{ style?: LinkStyle; note: string; needRecording?: boolean } | null>(null);
+  type Meta = { views?: number; likes?: number; durationSec?: number; music?: string };
+  const [linkRes, setLinkRes] = useState<{ style?: LinkStyle; note: string; needRecording?: boolean; meta?: Meta } | null>(null);
   const [linkBusy, setLinkBusy] = useState(false);
   const [copied, setCopied] = useState(false);
 
@@ -58,12 +59,14 @@ export function ShootForm(props: {
     const url = firstLink(e.currentTarget.form);
     if (!url) return setLinkRes({ note: "위 칸에 참고 릴스 링크를 먼저 넣어 주세요.", needRecording: false });
     setLinkBusy(true);
-    setLinkRes({ note: youtubeUrl(url) ? `${props.pipeline.analyze}가 링크의 영상을 보는 중… (최대 1분)` : "링크 확인 중…" });
+    setLinkRes({ note: youtubeUrl(url) ? `${props.pipeline.analyze}가 링크의 영상을 보는 중… (최대 1분)` : `릴스 영상을 받아 ${props.pipeline.analyze}가 보는 중… (최대 1~2분)` });
     try {
       const res = await fetch("/api/studio/reflink", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url, answers }) });
-      const j = (await res.json()) as { error?: string; style?: LinkStyle; note?: string; needRecording?: boolean };
+      const j = (await res.json()) as { error?: string; style?: LinkStyle; note?: string; needRecording?: boolean; cuts?: number[]; durationSec?: number; meta?: Meta };
       if (!res.ok) throw new Error(j.error ?? "링크를 분석하지 못했어요");
-      setLinkRes({ style: j.style, note: j.note ?? "", needRecording: j.needRecording });
+      setLinkRes({ style: j.style, note: j.note ?? "", needRecording: j.needRecording, meta: j.meta });
+      // 릴스 영상에서 잰 컷 길이도 촬영 가이드에 그대로 쓴다 (화면 녹화를 올리지 않았을 때)
+      if (j.cuts?.length && !ref) setRef({ cuts: j.cuts, frameKeys: [], durationSec: j.durationSec ?? 0, style: j.style });
     } catch (err) {
       setLinkRes({ note: err instanceof Error ? err.message : "링크를 분석하지 못했어요", needRecording: true });
     } finally {
@@ -240,11 +243,14 @@ export function ShootForm(props: {
                 <button type="button" className="btn" disabled={busy || linkBusy} onClick={(e) => void analyzeLink(e)}>{linkBusy ? "분석하는 중…" : `🔍 링크를 ${props.pipeline.analyze}에게 보내 분석`}</button>
                 <button type="button" className="btn" disabled={busy} onClick={(e) => void openGemini(e)}>✨ Gemini 앱에서 분석</button>
               </div>
-              <span className="small muted">유튜브 쇼츠 링크는 바로 분석해요. 인스타 릴스는 링크로 영상이 열리지 않아서, <b>Gemini 앱에서 분석</b>(프롬프트 복사 → 화면 녹화 첨부)이나 아래 <b>화면 녹화 올리기</b>를 써 주세요.</span>
+              <span className="small muted">인스타 릴스·유튜브 쇼츠 링크를 넣고 누르면 영상을 받아 바로 분석해요 (공개 계정만). 안 되면 <b>Gemini 앱에서 분석</b>이나 아래 <b>화면 녹화 올리기</b>를 써 주세요.</span>
               {copied && <span className="small" role="status">✓ 링크가 들어간 분석 프롬프트를 복사했어요. 열린 Gemini에 붙여 넣고, 릴스 화면 녹화를 ＋로 첨부해 보내세요. 받은 답은 아래 칸에 붙여 넣으면 ChatGPT가 이어받아요.</span>}
               {linkRes && (
                 <div className={`note small ${linkRes.style ? "" : "warn"}`} role="status">
                   {linkRes.note}
+                  {linkRes.meta && (linkRes.meta.views !== undefined || linkRes.meta.music) && (
+                    <div className="muted">{[linkRes.meta.views !== undefined && `조회 ${linkRes.meta.views.toLocaleString("ko-KR")}`, linkRes.meta.likes !== undefined && `좋아요 ${linkRes.meta.likes.toLocaleString("ko-KR")}`, linkRes.meta.durationSec && `${Math.round(linkRes.meta.durationSec)}초`, linkRes.meta.music && `🎵 ${linkRes.meta.music}`].filter(Boolean).join(" · ")}</div>
+                  )}
                   {linkRes.style && (
                     <>
                       {[linkRes.style.pace, linkRes.style.hook, linkRes.style.textStyle, linkRes.style.bpm ? `음악 약 ${linkRes.style.bpm} BPM` : ""].filter(Boolean).map((x) => <div key={x}>· {x}</div>)}
