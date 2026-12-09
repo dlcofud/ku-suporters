@@ -4,6 +4,7 @@ import { findFormat } from "@/lib/reels";
 import { currentUser, currentActivity } from "@/lib/session";
 import { files, repo } from "@/lib/repo";
 import { withCredits, briefFor } from "@/lib/aiwork";
+import { getLLMFor, aiPipeline } from "@/lib/llm";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -78,14 +79,50 @@ export async function POST(req: Request) {
   const target = content.shootTargetSec(brief);
   if (fmt) brief.fallbackScenes = trends.scenesFromFormat(fmt, product, target);
   const nearest = ([15, 20, 30] as const).reduce((p, c) => (Math.abs(c - target) < Math.abs(p - target) ? c : p));
-  const r = await withCredits(user.id, "reels_plan", (client) => content.planShootAI(client, brief, images), () => ({
-    analysis: { pace: "", hook: "", textStyle: "", mood: "", palette: [], sound: "", structure: "" },
-    scenes: brief.fallbackScenes ?? content.planScenes({ title: item.title, product, targetSec: nearest }),
-    caption: "",
-  }));
+  const answers = content.cleanAnswers(parseJson<unknown>("answers", {}));
+  brief.answers = answers;
+  // ① 참고 영상 분석(Gemini)이 화면 녹화 단계에서 이미 끝났으면 그 결과를 받는다
+  const given = content.normalizeStyle(parseJson<unknown>("style", null));
+  const who = aiPipeline();
+  const notes: string[] = [];
+  let analyzed = !!given;
+  const r = await withCredits(
+    user.id,
+    "reels_plan",
+    async () => {
+      let style = given ? content.applyAnswers(given, answers) : undefined;
+      let extra = { inputTokens: 0, outputTokens: 0 };
+      // ① 영상이 없을 때: 장면 사진·분위기 사진을 분석 담당이 먼저 본다
+      if (!style && (images.ref.length || images.mood.length || links.length)) {
+        const a = await content.analyzeStyleAI(getLLMFor("analyze"), { frames: images.ref, mood: images.mood, links, refCuts, answers });
+        extra = a.usage;
+        if (a.source === "ai") {
+          style = a.value;
+          analyzed = true;
+        }
+        else if (a.note) notes.push(a.note);
+      }
+      if (!style && (answers.caption || answers.music === "bpm" || (answers.pace && answers.pace !== "ai"))) style = content.applyAnswers(content.fallbackStyle(refCuts, answers), answers);
+      // ② 기획·대본(ChatGPT): 분석은 이어받고, 찍을 대상 사진만 함께 본다
+      const g = await content.planShootAI(getLLMFor("plan"), { ...brief, style }, style ? { ref: [], mood: [], subject: images.subject } : images);
+      // ③ 박자: 음악 BPM이 있고 박자 컷이면 장면 길이를 박자에 맞춘다
+      const bpm = g.value.analysis.bpm ?? style?.bpm;
+      if (bpm && (g.value.analysis.cutOnBeat ?? style?.cutOnBeat ?? answers.music === "bpm")) {
+        const snapped = content.snapToBeats(g.value.scenes.map((x) => x.durationSec), bpm, target);
+        g.value.scenes = g.value.scenes.map((x, i) => ({ ...x, durationSec: snapped[i] ?? x.durationSec }));
+        notes.push(`장면 길이를 ${bpm} BPM 박자에 맞췄어요.`);
+      }
+      return { ...g, usage: { inputTokens: g.usage.inputTokens + extra.inputTokens, outputTokens: g.usage.outputTokens + extra.outputTokens } };
+    },
+    () => ({
+      analysis: { pace: "", hook: "", textStyle: "", mood: "", palette: [] as string[], sound: "", structure: "" },
+      scenes: brief.fallbackScenes ?? content.planScenes({ title: item.title, product, targetSec: nearest }),
+      caption: "",
+    }),
+  );
 
   await repo.setScenes(user.id, planItemId, r.value.scenes);
-  item.shoot = { refLinks: links, script: script || undefined, subject: subject || undefined, targetSec, analysis: r.source === "ai" ? r.value.analysis : undefined, refCuts: refCuts.length ? refCuts : undefined, format: fmt?.id, trendKeywords: trendKeywords.length ? trendKeywords : undefined, at: new Date().toISOString() };
+  item.shoot = { refLinks: links, script: script || undefined, subject: subject || undefined, targetSec, analysis: r.source === "ai" ? r.value.analysis : undefined, refCuts: refCuts.length ? refCuts : undefined, format: fmt?.id, trendKeywords: trendKeywords.length ? trendKeywords : undefined, styleAnswers: Object.keys(answers).length ? answers : undefined, by: r.source === "ai" ? { analyze: analyzed ? who.analyze : undefined, plan: who.plan } : undefined, at: new Date().toISOString() };
   // 고른 글의 단어를 기억해 다음 검색 때 비슷한 글을 위로 올린다
   if (tone.examples.length) {
     const liked = tone.examples.flatMap((t) => account.extractKeywords(t, 6)).filter((w) => !w.startsWith("@"));
@@ -96,5 +133,5 @@ export async function POST(req: Request) {
   if (r.value.caption && !item.caption) item.caption = r.value.caption;
   await repo.saveActivity(act);
   for (const k of frameKeys) await files.remove(k).catch(() => undefined);
-  return Response.json({ ok: true, source: r.source, note: r.note, scenes: r.value.scenes.length });
+  return Response.json({ ok: true, source: r.source, note: [r.note, ...notes].filter(Boolean).join(" "), scenes: r.value.scenes.length });
 }

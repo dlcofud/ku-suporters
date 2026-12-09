@@ -94,8 +94,17 @@ export function pickEmphasis(text: string, product = ""): string {
   return prod ?? words.find((w) => /\d/.test(w)) ?? [...words].sort((a, b) => [...b].length - [...a].length)[0]!;
 }
 
-export function fallbackDirection(scenes: DirectionScene[], formatId?: string, product = "", accent = "#FFE45C"): EditDirection {
-  const d = (formatId && FORMAT_DEFAULTS[formatId]) || { captionStyle: "pop" as CaptionStyle, captionPos: "bottom" as CaptionPos, mid: "cut" as Transition, key: "flash" as Transition };
+export function fallbackDirection(scenes: DirectionScene[], formatId?: string, product = "", accent = "#FFE45C", hints: { captionStyle?: string; captionPos?: string; transitions?: string[] } = {}): EditDirection {
+  const base = (formatId && FORMAT_DEFAULTS[formatId]) || { captionStyle: "pop" as CaptionStyle, captionPos: "bottom" as CaptionPos, mid: "cut" as Transition, key: "flash" as Transition };
+  // 참고 영상에서 확인한 값이 있으면 형식 기본값보다 먼저
+  const seen = (hints.transitions ?? []).filter((t): t is Transition => t in TRANSITIONS);
+  const fancy = seen.find((t) => t !== "cut");
+  const d = {
+    ...base,
+    captionStyle: hints.captionStyle && hints.captionStyle in CAPTION_STYLES ? (hints.captionStyle as CaptionStyle) : base.captionStyle,
+    captionPos: hints.captionPos && hints.captionPos in CAPTION_POS ? (hints.captionPos as CaptionPos) : base.captionPos,
+    ...(seen.length ? { mid: (seen.includes("cut") ? "cut" : seen[0]!) as Transition, key: (fancy ?? "cut") as Transition } : {}),
+  };
   const out: SceneDirection[] = scenes.map((s, i) => {
     // 결과·마무리로 넘어가는 지점에만 눈에 띄는 전환
     const transition: Transition = i === 0 ? "cut" : s.role === "result" || s.role === "cta" ? d.key : d.mid;
@@ -138,8 +147,8 @@ const SCHEMA = {
 export interface DirectionContext {
   /** 고른 트렌드 형식 */
   format?: { id: string; name: string; textStyle: string; structure: string };
-  /** 참고 릴스에서 읽은 것 */
-  analysis?: { pace?: string; textStyle?: string; mood?: string; color?: string };
+  /** 참고 릴스에서 읽은 것 (영상 분석 담당 AI가 정리) */
+  analysis?: { pace?: string; textStyle?: string; mood?: string; color?: string; captionStyle?: string; captionPos?: string; transitions?: string[]; bpm?: number; cutOnBeat?: boolean; keep?: string[] };
   /** X에서 고른 말투 */
   tone?: string[];
 }
@@ -156,6 +165,8 @@ export function buildDirectionPrompt(brief: ContentBrief, scenes: DirectionScene
     "- captionPos: 얼굴·제품을 가리지 않는 위치. 셀카·인물 위주면 top이나 bottom, 글자 중심이면 middle.",
     "- background: 세로가 아닌 클립을 채울 배경. 보통 blur.",
     "- accent: 강조색 #RRGGBB. 참고 자료의 대표 색이 있으면 그 계열, 아니면 노랑 #FFE45C.",
+    "- 참고릴스에 captionStyle·captionPos·transitions가 있으면 다른 AI가 영상을 직접 보고 확인한 값입니다. 그대로 따르고, 전환은 그 목록 안에서만 고르세요. keep의 편집 요소도 반영하세요.",
+    "- cutOnBeat가 true면 장면 길이가 박자에 맞춰져 있습니다. 전환은 cut 위주로 짧게, 강한 박(결과·공개)에만 flash나 zoomin.",
     "- why: 왜 이렇게 정했는지 한두 문장 (한국어, ~요체).",
   ].join("\n");
   const user = JSON.stringify(
@@ -211,7 +222,7 @@ export function normalizeDirection(raw: unknown, scenes: DirectionScene[], fallb
 }
 
 export async function directionAI(llm: LLMClient, brief: ContentBrief, scenes: DirectionScene[], ctx: DirectionContext): Promise<AiResult<EditDirection>> {
-  const fb = fallbackDirection(scenes, ctx.format?.id, brief.product, ctx.analysis?.color);
+  const fb = fallbackDirection(scenes, ctx.format?.id, brief.product, ctx.analysis?.color, ctx.analysis ?? {});
   const rules = (note: string, usage = { inputTokens: 0, outputTokens: 0 }): AiResult<EditDirection> => ({ value: fb, source: "rules", usage, tier: llm.tier, note });
   if (!scenes.length) return rules("장면이 없어요.");
   const { system, user } = buildDirectionPrompt(brief, scenes, ctx);

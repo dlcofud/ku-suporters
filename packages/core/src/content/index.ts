@@ -542,5 +542,7 @@ export function draftCaption(input: ScenePlanInput, scenes: Scene[], hashtags: s
 export * from "./ai.js";
 export * from "./direction.js";
 export * from "./review.js";
+export * from "./style.js";
+export * from "./style-shared.js";
 export * from "./feed.js";
 export * from "./blog.js";

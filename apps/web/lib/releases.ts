@@ -1,7 +1,16 @@
 /** 릴리즈 노트. 새 기능을 합칠 때 맨 위에 한 줄씩 추가해 주세요. */
-export const APP_VERSION = "0.36.0";
+export const APP_VERSION = "0.37.0";
 
 export const RELEASES: { version: string; date: string; items: string[] }[] = [
+  {
+    version: "0.37.0",
+    date: "2026-12-09",
+    items: [
+      "릴스를 AI 셋이 나눠 만들어요: Gemini가 참고 릴스 화면 녹화를 소리까지 보고 분석 → ChatGPT가 기획·대본 → Claude가 편집 연출 (편집도 ChatGPT로 바꿀 수 있어요)",
+      "스타일 질문: 컷 속도·자막 모양·음악 넣는 방법 세 가지를 고르면 분석·대본·편집이 모두 따라요",
+      "박자 맞추기: 쓸 음악의 BPM을 적거나 참고 영상에서 박자를 찾으면 장면 길이를 박자에 맞춰 잘라요",
+    ],
+  },
   {
     version: "0.36.0",
     date: "2026-12-06",

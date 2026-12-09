@@ -15,7 +15,7 @@ import { FirstCommentFields } from "@/components/FirstCommentFields";
 import { TrackLinks } from "@/components/TrackLinks";
 import { imgPath } from "@/lib/publicUrl";
 import { CopyButton } from "@/components/CopyButton";
-import { llmStatus } from "@/lib/llm";
+import { llmStatus, aiPipeline } from "@/lib/llm";
 import { content, trends } from "@supportlab/core";
 import { xTrendsOn } from "@/lib/xtrends";
 import { libraryFormats } from "@/lib/reels";
@@ -51,6 +51,7 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
   const draft = scenes ? content.draftCaption({ title: item.title, product: item.product ?? act.name.split(" ")[0] ?? "" }, scenes, ["서포터즈", act.name.split(" ")[0] ?? "", "대학생"]) : "";
   const caption = item.caption || draft;
   const ai = llmStatus();
+  const pipe = aiPipeline();
   // 기본 게시 시각: 일정 날짜 오후 9시. 이미 지났으면 지금부터 1시간 뒤 (한국 시간)
   const planned = new Date(`${item.date}T21:00:00+09:00`).getTime();
   const at = new Date(Math.max(planned, Date.now() + 3600_000) + 9 * 3600_000);
@@ -194,7 +195,9 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
           script={item.shoot?.script ?? ""}
           subject={item.shoot?.subject ?? ""}
           hasPlan={!!scenes}
-          aiLabel={ai.mode === "demo" ? "AI가 연결되지 않아 기본 장면 틀로 만들어요." : `${ai.label}가 사진까지 읽고 만들어요 · 20~40초`}
+          aiLabel={ai.mode === "demo" ? "AI가 연결되지 않아 기본 장면 틀로 만들어요." : `${pipe.analyze === pipe.plan ? pipe.plan : `${pipe.analyze} 분석 → ${pipe.plan}`}가 만들어요 · 20~60초`}
+          pipeline={pipe}
+          answers={item.shoot?.styleAnswers}
           formats={[...(await libraryFormats()), ...trends.REEL_FORMATS].map((f) => ({ id: f.id, name: f.name, desc: f.desc, hook: f.hook, fit: f.fit, example: f.example, cuts: f.cuts, fresh: f.id.startsWith(trends.LIB_PREFIX) }))}
           trendKeywords={[...new Set([item.shoot?.trendKeywords ?? [], act.accountKit?.lab?.brew?.word ? [trends.splitCompound(act.accountKit.lab.brew.word).join(" ")] : [], item.product ? [item.product] : []].flat())].slice(0, 3)}
           xOn={xTrendsOn()}
@@ -214,6 +217,8 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
               ["분위기", item.shoot.analysis.mood],
               ["소리", item.shoot.analysis.sound],
               ["흐름", item.shoot.analysis.structure],
+              ["음악 박자", item.shoot.analysis.bpm ? `약 ${item.shoot.analysis.bpm} BPM${item.shoot.analysis.cutOnBeat ? " · 박자에 맞춰 컷" : ""}` : ""],
+              ["따라 할 것", item.shoot.analysis.keep?.join(" / ") ?? ""],
             ].filter(([, v]) => v).map(([k, v]) => (
               <div key={k} className="small"><b>{k}</b> · {v}</div>
             ))}
@@ -223,6 +228,11 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
               <b>색감</b>
               {item.shoot.analysis.palette.map((c) => <span key={c} className="swatch" style={{ background: c }} title={c} />)}
             </div>
+          )}
+          {item.shoot.by && (
+            <p className="small muted" style={{ margin: 0 }}>
+              {[item.shoot.by.analyze && `분석 ${item.shoot.by.analyze}`, item.shoot.by.plan && `기획·대본 ${item.shoot.by.plan}`, item.shoot.by.edit && `편집 연출 ${item.shoot.by.edit}`].filter(Boolean).join(" → ")}
+            </p>
           )}
           {item.shoot.refLinks.length > 0 && (
             <p className="small muted" style={{ margin: 0 }}>참고: {item.shoot.refLinks.map((l, i) => <a key={l} href={l} target="_blank" rel="noreferrer">릴스 {i + 1}{" "}</a>)}</p>
@@ -297,7 +307,7 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
           <input type="hidden" name="planItemId" value={item.id} />
           <h2>③ 자동 편집</h2>
           <span className="small muted">장면마다 움직임·말소리를 재서 장면에 맞는 구간을 고르고, 아래 연출(자막 모양·장면 전환·확대·배경)대로 9:16 릴스 한 편으로 만들어요.{!match.ready && " 빠진 장면은 건너뛰어요."}</span>
-          <DirectionPanel planItemId={item.id} scenes={(scenes ?? []).map((s) => ({ role: s.role, onScreenText: s.onScreenText, durationSec: s.durationSec }))} initial={item.direction} aiLabel={ai.mode === "demo" ? "(AI 미연결: 기본 연출)" : `${ai.label} · 10초 안팎`} />
+          <DirectionPanel planItemId={item.id} scenes={(scenes ?? []).map((s) => ({ role: s.role, onScreenText: s.onScreenText, durationSec: s.durationSec }))} initial={item.direction} aiLabel={ai.mode === "demo" ? "(AI 미연결: 기본 연출)" : `${pipe.edit} · 10초 안팎`} />
           <div className="row">
             <label className="check"><input type="checkbox" name="captions" value="on" defaultChecked />화면 자막 넣기</label>
             <SubmitButton pendingText="편집하는 중…">{renders.length ? "다시 편집하기" : "편집하기"}</SubmitButton>

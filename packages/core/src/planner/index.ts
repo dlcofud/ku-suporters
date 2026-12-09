@@ -96,7 +96,23 @@ export interface ShootMemo {
   format?: string;
   /** 참고한 X 검색어 */
   trendKeywords?: string[];
+  /** 스타일 질문에 고른 답 */
+  styleAnswers?: StyleAnswers;
+  /** 어느 AI가 무엇을 했는지 (예: { analyze: "Gemini", plan: "ChatGPT" }) */
+  by?: Partial<Record<"analyze" | "plan" | "edit", string>>;
   at: string;
+}
+
+/** 스타일 질문 답 ("ai"는 AI에게 맡김) */
+export interface StyleAnswers {
+  /** 컷 속도 */
+  pace?: "slow" | "normal" | "fast" | "ai";
+  /** 자막 모양 (direction.ts CaptionStyle 이름과 같다) */
+  caption?: "box" | "pop" | "highlight" | "minimal" | "ai";
+  /** 음악을 어떻게 넣나: 인스타 앱에서 직접 / 박자만 알려 주기 / 없음 */
+  music?: "instagram" | "bpm" | "none";
+  /** music이 bpm일 때 사용자가 적은 BPM */
+  bpm?: number;
 }
 
 /** 참고 릴스·분위기 사진을 읽고 정리한 것 */
@@ -115,6 +131,21 @@ export interface ShootAnalysis {
   sound: string;
   /** 전체 흐름 한 줄 */
   structure: string;
+  /** ↓ 영상을 직접 본 분석(Gemini)에서만 채워지는 것 */
+  /** 음악 빠르기 (BPM, 추정) */
+  bpm?: number;
+  /** 컷이 박자에 맞춰 바뀌는지 */
+  cutOnBeat?: boolean;
+  /** 자막 모양 (direction.ts CaptionStyle 이름) */
+  captionStyle?: string;
+  /** 자막 위치 (top·middle·bottom) */
+  captionPos?: string;
+  /** 자주 쓰인 전환 (direction.ts Transition 이름) */
+  transitions?: string[];
+  /** 구간별 흐름 (초 단위) */
+  sections?: { startSec: number; endSec: number; role: string; what: string }[];
+  /** 따라 하면 좋은 점 / 바꿀 점 */
+  keep?: string[];
 }
 
 export interface Plan {

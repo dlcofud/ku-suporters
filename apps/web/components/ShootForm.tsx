@@ -5,6 +5,9 @@ import { useRouter } from "next/navigation";
 import { signRefUploadAction } from "@/lib/actions";
 import { shrinkImage } from "@/lib/shrink";
 import { TrendPicker, type FormatCard, type TrendChoice } from "@/components/TrendPicker";
+import { STYLE_QUESTIONS, AI_ROLE_LABEL, type AiRole } from "@supportlab/core/content/style";
+
+type Answers = { pace?: string; caption?: string; music?: string; bpm?: number };
 
 type Kind = "ref" | "mood" | "subjectImg";
 const LIMIT: Record<Kind, number> = { ref: 6, mood: 4, subjectImg: 4 };
@@ -33,10 +36,14 @@ export function ShootForm(props: {
   trendKeywords: string[];
   xOn: boolean;
   format?: string;
+  /** 역할별 담당 AI 이름 */
+  pipeline: Record<AiRole, string>;
+  answers?: Answers;
 }) {
   const router = useRouter();
   const [imgs, setImgs] = useState<Record<Kind, File[]>>({ ref: [], mood: [], subjectImg: [] });
-  const [ref, setRef] = useState<{ cuts: number[]; frameKeys: string[]; durationSec: number } | null>(null);
+  const [ref, setRef] = useState<{ cuts: number[]; frameKeys: string[]; durationSec: number; style?: { pace?: string; hook?: string; textStyle?: string; bpm?: number; keep?: string[] } } | null>(null);
+  const [answers, setAnswers] = useState<Answers>(props.answers ?? {});
   const [videoStatus, setVideoStatus] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -63,18 +70,20 @@ export function ShootForm(props: {
         const up = await fetch(signed.signedUrl, { method: "PUT", body, headers: { "x-upsert": "true" } });
         if (!up.ok) throw new Error(`업로드 실패 (${up.status})`);
         setVideoStatus("컷 길이를 재는 중…");
-        res = await fetch("/api/studio/refvideo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ planItemId: props.planItemId, storageKey: signed.storageKey }) });
+        setVideoStatus(`컷 길이를 재고 ${props.pipeline.analyze}가 영상을 보는 중… (최대 1분)`);
+        res = await fetch("/api/studio/refvideo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ planItemId: props.planItemId, storageKey: signed.storageKey, answers }) });
       } else {
         const fd = new FormData();
         fd.set("planItemId", props.planItemId);
         fd.set("video", f);
-        setVideoStatus("컷 길이를 재는 중…");
+        fd.set("answers", JSON.stringify(answers));
+        setVideoStatus(`컷 길이를 재고 ${props.pipeline.analyze}가 영상을 보는 중… (최대 1분)`);
         res = await fetch("/api/studio/refvideo", { method: "POST", body: fd });
       }
-      const j = (await res.json()) as { error?: string; cuts?: number[]; frameKeys?: string[]; durationSec?: number };
+      const j = (await res.json()) as { error?: string; cuts?: number[]; frameKeys?: string[]; durationSec?: number; style?: NonNullable<typeof ref>["style"]; note?: string };
       if (!res.ok || !j.cuts) throw new Error(j.error ?? "영상을 읽지 못했어요");
-      setRef({ cuts: j.cuts, frameKeys: j.frameKeys ?? [], durationSec: j.durationSec ?? 0 });
-      setVideoStatus(`${j.durationSec}초 · 컷 ${j.cuts.length}개 · 장면 사진 ${j.frameKeys?.length ?? 0}장을 뽑았어요`);
+      setRef({ cuts: j.cuts, frameKeys: j.frameKeys ?? [], durationSec: j.durationSec ?? 0, style: j.style });
+      setVideoStatus(`${j.durationSec}초 · 컷 ${j.cuts.length}개 · 장면 사진 ${j.frameKeys?.length ?? 0}장을 뽑았어요${j.note ? ` · ${j.note}` : ""}`);
     } catch (e) {
       setVideoStatus(e instanceof Error ? e.message : "영상을 읽지 못했어요");
     }
@@ -93,7 +102,9 @@ export function ShootForm(props: {
       if (ref) {
         fd.set("refCuts", JSON.stringify(ref.cuts));
         fd.set("frameKeys", JSON.stringify(ref.frameKeys));
+        if (ref.style) fd.set("style", JSON.stringify(ref.style));
       }
+      fd.set("answers", JSON.stringify(answers));
       fd.set("trend", JSON.stringify(trend));
       const res = await fetch("/api/studio/plan", { method: "POST", body: fd });
       const j = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; source?: string; note?: string; scenes?: number };
@@ -146,6 +157,33 @@ export function ShootForm(props: {
 
   return (
     <form onSubmit={submit} className="grid" style={{ gap: 14 }}>
+      <ol className="ai-pipe" aria-label="AI 역할 나누기">
+        {(Object.keys(AI_ROLE_LABEL) as AiRole[]).map((r) => (
+          <li key={r}><span className="small muted">{AI_ROLE_LABEL[r]}</span><b>{props.pipeline[r]}</b></li>
+        ))}
+      </ol>
+      <fieldset className="card shoot-block">
+        <legend><b>스타일 질문</b> <span className="small muted">세 가지만 고르면 분석·대본·편집이 모두 이걸 따라요</span></legend>
+        {(Object.keys(STYLE_QUESTIONS) as (keyof typeof STYLE_QUESTIONS)[]).map((k) => (
+          <div key={k} className="grid" style={{ gap: 6 }}>
+            <b className="small">{STYLE_QUESTIONS[k].q}</b>
+            <div className="row" style={{ gap: 6 }} role="radiogroup" aria-label={STYLE_QUESTIONS[k].q}>
+              {STYLE_QUESTIONS[k].options.map((o) => (
+                <button key={o.id} type="button" role="radio" aria-checked={answers[k] === o.id} className={`fmt-pill ${answers[k] === o.id ? "on" : ""}`} style={{ cursor: "pointer" }} title={o.desc} disabled={busy} onClick={() => setAnswers((a) => ({ ...a, [k]: a[k] === o.id ? undefined : o.id }))}>
+                  {o.label}
+                </button>
+              ))}
+            </div>
+            {answers[k] && <span className="small muted">{STYLE_QUESTIONS[k].options.find((o) => o.id === answers[k])?.desc}</span>}
+          </div>
+        ))}
+        {answers.music === "bpm" && (
+          <label className="small" style={{ maxWidth: 260 }}>쓸 음악의 BPM <span className="muted">(음악 앱·검색으로 확인, 50~200)</span>
+            <input type="number" min={50} max={200} inputMode="numeric" value={answers.bpm ?? ""} onChange={(e) => setAnswers((a) => ({ ...a, bpm: e.target.value ? Number(e.target.value) : undefined }))} placeholder="예: 120" />
+          </label>
+        )}
+        {answers.music === "instagram" && <span className="small muted">자동 게시는 음악 없이 올라가요. 인스타 정책상 앱 밖에서는 유행 음악을 붙일 수 없어서, 게시 전에 인스타 앱에서 직접 넣는 걸 추천해요.</span>}
+      </fieldset>
       <fieldset className="card shoot-block">
         <legend><b>⓪ 요즘 트렌드에서 고르기</b> <span className="small muted">형식 하나만 골라도 돼요 · 아래 참고 릴스는 선택</span></legend>
         <TrendPicker formats={props.formats} defaultKeywords={props.trendKeywords} xOn={props.xOn} value={trend} onChange={setTrend} disabled={busy} />
@@ -183,6 +221,13 @@ export function ShootForm(props: {
           <input type="file" accept="video/*" disabled={busy} onChange={(e) => void addVideo(e.target.files?.[0])} style={{ marginTop: 8 }} />
           {videoStatus && <p className="small" role="status" style={{ margin: "6px 0 0" }}>{videoStatus}</p>}
           {ref && <div className="cuts" aria-label="참고 릴스 컷 길이">{ref.cuts.map((c, i) => <i key={i} style={{ flex: c }} title={`${i + 1}컷 ${c}초`}>{c.toFixed(1)}</i>)}</div>}
+          {ref?.style && (
+            <div className="note small" role="status">
+              <b>{props.pipeline.analyze}가 영상에서 읽은 것</b>
+              {[ref.style.pace, ref.style.hook, ref.style.textStyle, ref.style.bpm ? `음악 약 ${ref.style.bpm} BPM` : ""].filter(Boolean).map((x) => <div key={x}>· {x}</div>)}
+              {ref.style.keep?.length ? <div>따라 할 것: {ref.style.keep.join(" / ")}</div> : null}
+            </div>
+          )}
         </details>
       </fieldset>
 

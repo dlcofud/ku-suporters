@@ -450,7 +450,9 @@ export function GuideVideo({ scenes, children }: { scenes: GuideScene[]; childre
     play("all", () => setTimeout(() => mr.stop(), 300));
   }
 
-  const canSave = typeof window !== "undefined" && typeof MediaRecorder !== "undefined" && !!HTMLCanvasElement.prototype.captureStream;
+  // 서버에서는 알 수 없으니 화면이 뜬 뒤에 정한다 (렌더 중에 window를 보면 서버·브라우저 화면이 달라 hydration 오류)
+  const [canSave, setCanSave] = useState(false);
+  useEffect(() => setCanSave(typeof MediaRecorder !== "undefined" && !!HTMLCanvasElement.prototype.captureStream), []);
 
   return (
     <div className="guidev">

@@ -177,6 +177,21 @@ export function cutsFromTimes(times: number[], durationSec: number, minCut = 0.4
  * 화면 녹화한 참고 릴스를 읽는다: 컷 길이와, 컷마다 가운데 장면 사진(최대 maxFrames장, 짧은 변 540px JPEG).
  * 음성·자막 글자는 읽지 않는다(사진으로 AI가 본다).
  */
+/**
+ * 영상 분석 AI(Gemini)에 보낼 작은 사본: 짧은 변 360px, 초당 6장, 소리는 모노 48kbps, 최대 maxSec초.
+ * 90초짜리 화면 녹화도 보통 3~6MB라 요청 하나에 바로 실어 보낼 수 있다. 원본은 건드리지 않는다.
+ */
+export async function compressForAnalysis(path: string, out: string, opts: { ffmpegPath?: string; maxSec?: number } = {}): Promise<string> {
+  const ff = opts.ffmpegPath ?? "ffmpeg";
+  await runFfmpeg(ff, [
+    "-hide_banner", "-y", "-t", String(opts.maxSec ?? 60), "-i", path,
+    "-vf", "scale='if(gt(iw,ih),-2,360)':'if(gt(iw,ih),360,-2)',fps=6",
+    "-c:v", "libx264", "-preset", "veryfast", "-crf", "32", "-pix_fmt", "yuv420p",
+    "-c:a", "aac", "-ac", "1", "-b:a", "48k", "-movflags", "+faststart", out,
+  ]);
+  return out;
+}
+
 export async function analyzeReferenceVideo(
   path: string,
   opts: { workDir: string; ffmpegPath?: string; threshold?: number; maxFrames?: number; maxSec?: number },
