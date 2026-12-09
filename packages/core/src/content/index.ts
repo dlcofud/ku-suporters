@@ -544,5 +544,6 @@ export * from "./direction.js";
 export * from "./review.js";
 export * from "./style.js";
 export * from "./style-shared.js";
+export * from "./reel-link.js";
 export * from "./feed.js";
 export * from "./blog.js";
